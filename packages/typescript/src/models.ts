@@ -241,6 +241,8 @@ export interface VerifyOtpResult {
 
 export interface Lookup {
   id: string;
+  to?: string | null;
+  createdAt?: string;
   state?: Open<'queued' | 'submitting' | 'unknown' | 'completed' | 'failed'>;
   country?: string;
   carrier?: string | null;
@@ -250,6 +252,7 @@ export interface Lookup {
   price?: string;
   currency?: string;
   checkedAt?: string | null;
+  freeRepeatUntil?: string | null;
   cached?: boolean;
   fresh?: boolean;
 }
@@ -262,7 +265,9 @@ export interface LookupQuote {
   cached: boolean;
   fresh: boolean;
   checkedAt: string | null;
+  freeRepeatUntil: string | null;
   available: boolean;
+  reason?: 'workspace_not_live' | 'lookup_price_unavailable' | 'lookup_unavailable' | 'lookup_pending_review';
 }
 
 export interface CreateLookupParams {

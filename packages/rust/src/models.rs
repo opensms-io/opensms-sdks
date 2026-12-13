@@ -434,6 +434,10 @@ pub struct OtpVerifyResult {
 pub struct Lookup {
     /// Lookup UUID.
     pub id: String,
+    /// Normalized destination, which may be removed by privacy retention.
+    pub to: Option<String>,
+    /// When the lookup operation was created.
+    pub created_at: Option<String>,
     /// `queued|submitting|unknown|completed|failed`.
     pub state: Option<String>,
     /// ISO2 country.
@@ -452,6 +456,8 @@ pub struct Lookup {
     pub currency: Option<String>,
     /// When it was checked.
     pub checked_at: Option<String>,
+    /// Most recent qualifying free-repeat deadline, which may have elapsed.
+    pub free_repeat_until: Option<String>,
     /// Whether saved evidence was reused.
     pub cached: Option<bool>,
     /// Whether evidence is within its freshness window.
@@ -475,8 +481,12 @@ pub struct LookupQuote {
     pub fresh: bool,
     /// Evidence timestamp, when available.
     pub checked_at: Option<String>,
+    /// Deadline for a free repeat in the same workspace, when available.
+    pub free_repeat_until: Option<String>,
     /// Whether a check can be requested now.
     pub available: bool,
+    /// Neutral reason when the lookup is unavailable.
+    pub reason: Option<String>,
 }
 
 /// Body of `lookups.create`.

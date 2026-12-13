@@ -12,5 +12,9 @@ public final class LookupQuote {
     public boolean cached;
     public boolean fresh;
     public OffsetDateTime checkedAt;
+    /** Deadline for a free repeat in the same workspace, or null. */
+    public OffsetDateTime freeRepeatUntil;
     public boolean available;
+    /** Neutral reason when the lookup is unavailable, or null. */
+    public String reason;
 }

@@ -772,8 +772,11 @@ func TestSurfaceRoutes(t *testing.T) {
 func TestLookupQuoteAndNullableFreshness(t *testing.T) {
 	const to = "+254700000001"
 	h := newHarness(t, []mockResponse{
-		{status: 200, body: `{"to":"+254700000001","country":"KE","price":"4.000000","currency":"KES","cached":true,"fresh":false,"checked_at":null,"available":true}`},
-		{status: 200, body: `{"id":"lookup","carrier":null,"ported":null,"valid":null,"checked_at":null,"source":"hlr","cached":true,"fresh":false}`},
+		{status: 200, body: `{"to":"+254700000001","country":"KE","price":"4.000000","currency":"KES","cached":true,"fresh":false,"checked_at":null,"free_repeat_until":null,"available":true}`},
+		{status: 200, body: `{"price":"0.000000","checked_at":"2026-09-13T10:00:00Z","free_repeat_until":"2026-09-13T10:02:00Z","available":true}`},
+		{status: 200, body: `{"free_repeat_until":null,"available":false,"reason":"lookup_unavailable"}`},
+		{status: 200, body: `{"id":"lookup","to":null,"created_at":"2026-09-13T10:00:00Z","free_repeat_until":null,"carrier":null,"ported":null,"valid":null,"checked_at":null,"source":"hlr","cached":true,"fresh":false}`},
+		{status: 200, body: `{"id":"free","to":"+254700000001","created_at":"2026-09-13T10:00:00Z","free_repeat_until":"2026-09-13T10:02:00Z"}`},
 		{status: 200, body: `{"id":"legacy"}`},
 	})
 	ctx := context.Background()
@@ -789,9 +792,28 @@ func TestLookupQuoteAndNullableFreshness(t *testing.T) {
 	if req.method != "GET" || req.path != "/v1/lookup/quote" || !strings.HasSuffix(req.url, "?to=%2B254700000001") || req.header.Get("Idempotency-Key") != "" {
 		t.Fatalf("unexpected quote request: %+v", req)
 	}
+	free, err := h.client.Lookups.Quote(ctx, to)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantDeadline := time.Date(2026, 9, 13, 10, 2, 0, 0, time.UTC)
+	if free.FreeRepeatUntil == nil || !free.FreeRepeatUntil.Equal(wantDeadline) || free.CheckedAt == nil ||
+		!free.CheckedAt.Equal(wantDeadline.Add(-2*time.Minute)) || free.Fresh || free.Price != "0.000000" {
+		t.Fatalf("unexpected free repeat quote: %+v", *free)
+	}
+	unavailable, err := h.client.Lookups.Quote(ctx, to)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if unavailable.Available || unavailable.Reason != "lookup_unavailable" || unavailable.FreeRepeatUntil != nil {
+		t.Fatalf("unexpected unavailable quote: %+v", *unavailable)
+	}
 	lookup, err := h.client.Lookups.Get(ctx, "lookup")
 	if err != nil {
 		t.Fatal(err)
+	}
+	if lookup.To != nil || lookup.FreeRepeatUntil != nil || lookup.CreatedAt == nil || !lookup.CreatedAt.Equal(wantDeadline.Add(-2*time.Minute)) {
+		t.Fatalf("unexpected lookup metadata: %+v", *lookup)
 	}
 	if lookup.Carrier != nil || lookup.Ported != nil || lookup.Valid != nil || lookup.CheckedAt != nil || lookup.Source != "hlr" {
 		t.Fatalf("unexpected lookup evidence: %+v", *lookup)
@@ -799,11 +821,18 @@ func TestLookupQuoteAndNullableFreshness(t *testing.T) {
 	if lookup.Cached == nil || !*lookup.Cached || lookup.Fresh == nil || *lookup.Fresh {
 		t.Fatalf("unexpected lookup freshness: %+v", *lookup)
 	}
+	freeLookup, err := h.client.Lookups.Get(ctx, "free")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if freeLookup.To == nil || *freeLookup.To != to || freeLookup.FreeRepeatUntil == nil || !freeLookup.FreeRepeatUntil.Equal(wantDeadline) {
+		t.Fatalf("unexpected free repeat lookup: %+v", *freeLookup)
+	}
 	legacy, err := h.client.Lookups.Get(ctx, "legacy")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if legacy.Cached != nil || legacy.Fresh != nil {
+	if legacy.Cached != nil || legacy.Fresh != nil || legacy.To != nil || legacy.CreatedAt != nil || legacy.FreeRepeatUntil != nil {
 		t.Fatalf("legacy lookup reported freshness: %+v", *legacy)
 	}
 }

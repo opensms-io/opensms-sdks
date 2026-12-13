@@ -45,8 +45,11 @@ final class OpensmsTests: XCTestCase {
 
     func testLookupQuotePreservesNullableEvidenceAndFreshness() async throws {
         MockURLProtocol.enqueue(
-            StubResponse(json: #"{"to":"+254700000001","country":"KE","price":"4.000000","currency":"KES","cached":true,"fresh":false,"checked_at":null,"available":true}"#),
-            StubResponse(json: #"{"id":"lookup","carrier":null,"ported":null,"valid":null,"checked_at":null,"source":"hlr","cached":true,"fresh":false}"#),
+            StubResponse(json: #"{"to":"+254700000001","country":"KE","price":"4.000000","currency":"KES","cached":true,"fresh":false,"checked_at":null,"free_repeat_until":null,"available":true}"#),
+            StubResponse(json: #"{"to":"+254700000001","country":"KE","price":"0.000000","currency":"KES","cached":true,"fresh":true,"checked_at":"2026-12-13T07:30:00Z","free_repeat_until":"2026-12-13T07:32:00Z","available":true}"#),
+            StubResponse(json: #"{"to":"+254700000001","country":"KE","price":"4.000000","currency":"KES","cached":false,"fresh":false,"checked_at":null,"free_repeat_until":null,"available":false,"reason":"lookup_pending_review"}"#),
+            StubResponse(json: #"{"id":"lookup","to":null,"created_at":"2026-12-13T07:30:00Z","carrier":null,"ported":null,"valid":null,"checked_at":null,"free_repeat_until":null,"source":"hlr","cached":true,"fresh":false}"#),
+            StubResponse(json: #"{"id":"paid","to":"+254700000001","created_at":"2026-12-13T07:30:00Z","free_repeat_until":"2026-12-13T07:32:00Z"}"#),
             StubResponse(json: #"{"id":"legacy"}"#)
         )
         let c = try client()
@@ -59,20 +62,39 @@ final class OpensmsTests: XCTestCase {
         XCTAssertFalse(quote.fresh)
         XCTAssertTrue(quote.available)
         XCTAssertNil(quote.checkedAt)
+        XCTAssertNil(quote.freeRepeatUntil)
+        XCTAssertNil(quote.reason)
         let request = try XCTUnwrap(MockURLProtocol.capturedRequests().first)
         XCTAssertEqual(request.method, "GET")
         XCTAssertEqual(request.url.absoluteString, "https://opensms.io/v1/lookup/quote?to=%2B254700000001")
         XCTAssertNil(request.header("Idempotency-Key"))
+
+        let repeatQuote = try await c.lookups.quote(to: "+254700000001")
+        let checkedAt = try XCTUnwrap(repeatQuote.checkedAt)
+        let deadline = try XCTUnwrap(repeatQuote.freeRepeatUntil)
+        XCTAssertEqual(deadline.timeIntervalSince(checkedAt), 120)
+        let unavailable = try await c.lookups.quote(to: "+254700000001")
+        XCTAssertFalse(unavailable.available)
+        XCTAssertNil(unavailable.freeRepeatUntil)
+        XCTAssertEqual(unavailable.reason, "lookup_pending_review")
 
         let lookup = try await c.lookups.get("lookup")
         XCTAssertNil(lookup.carrier)
         XCTAssertNil(lookup.ported)
         XCTAssertNil(lookup.valid)
         XCTAssertNil(lookup.checkedAt)
+        XCTAssertNil(lookup.to)
+        XCTAssertEqual(lookup.createdAt, checkedAt)
+        XCTAssertNil(lookup.freeRepeatUntil)
         XCTAssertEqual(lookup.source, "hlr")
         XCTAssertEqual(lookup.cached, true)
         XCTAssertEqual(lookup.fresh, false)
+        let paid = try await c.lookups.get("paid")
+        XCTAssertEqual(paid.to, "+254700000001")
+        XCTAssertEqual(paid.freeRepeatUntil, deadline)
         let legacy = try await c.lookups.get("legacy")
+        XCTAssertNil(legacy.createdAt)
+        XCTAssertNil(legacy.freeRepeatUntil)
         XCTAssertNil(legacy.cached)
         XCTAssertNil(legacy.fresh)
     }

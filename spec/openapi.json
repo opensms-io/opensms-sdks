@@ -12188,10 +12188,70 @@
       }
     },
     "/v1/lookup": {
+      "get": {
+        "operationId": "listLookups",
+        "summary": "List recent number checks for the selected workspace and environment",
+        "description": "Requires lookup:read API key scope or active workspace membership. Returns at most 20 operations, with queued, submitting and unknown checks first, newest within each group. This read makes no charge or supplier request.",
+        "security": [
+          {
+            "Session": []
+          },
+          {
+            "ApiKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-Workspace-ID",
+            "in": "header",
+            "description": "Session workspace membership scope; API keys derive workspace and reject conflicting headers.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-Environment",
+            "in": "header",
+            "description": "Required for sessions; API keys derive environment and reject conflicts.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "sandbox",
+                "live"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Scoped lookup history",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/LookupOperation"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      },
       "post": {
         "operationId": "requestLookup",
         "summary": "Request an asynchronous scoped number lookup",
-        "description": "Requires lookup:request API key scope, or owner/admin/developer customer session. A live owner session additionally requires activated two-factor authentication. Cookie mode uses the same role checks and CSRF header. Live requests require eligible workspace configuration and reserve the immutable price against available wallet funds and spend cap. Sandbox uses simulated data with no network, porting or validity claim. Saved evidence can complete synchronously with its original check date and freshness flag. Idempotency is workspace/environment scoped: identical key and normalized destination return the original POST snapshot, without another purchase. GET the operation to observe progress. An unknown result may keep funds held for review. Never retry it automatically with a new idempotency key. Useful partial results can have nullable evidence.",
+        "description": "Requires lookup:request API key scope, or owner/admin/developer customer session. A live owner session additionally requires activated two-factor authentication. Cookie mode uses the same role checks and CSRF header. Live requests require eligible workspace configuration and reserve the immutable price against available wallet funds and spend cap. A new request within two minutes of a completed paid capture in the same workspace costs zero and copies that exact result without another supplier request. Free repeats do not extend the deadline. After expiry, a new explicit paid request is required. Sandbox uses simulated data with no network, porting or validity claim. Saved network evidence can complete synchronously, with its original check date and freshness flag. Idempotency is workspace/environment scoped: identical key and normalized destination return the original POST snapshot, without another purchase. GET the operation to observe progress. An unknown result may keep funds held for review; do not retry it with a new idempotency key. Useful partial results can be charged. Network, porting and validity fields can be null, and checked_at describes when the evidence was obtained.",
         "security": [
           {
             "Session": []
@@ -12247,11 +12307,24 @@
                   "to": {
                     "type": "string",
                     "description": "International destination normalized by backend E.164 validation."
+                  },
+                  "expected_price": {
+                    "type": "string",
+                    "pattern": "^[0-9]+(?:\\.[0-9]{1,6})?$",
+                    "maxLength": 32,
+                    "description": "Optional quoted workspace price. Supply together with expected_currency to reject a changed quote before funds are held."
+                  },
+                  "expected_currency": {
+                    "type": "string",
+                    "pattern": "^[A-Z]{3}$",
+                    "description": "Required together with expected_price."
                   }
                 }
               },
               "example": {
-                "to": "+254700000001"
+                "to": "+254700000001",
+                "expected_price": "4.000000",
+                "expected_currency": "KES"
               }
             }
           }
@@ -12266,17 +12339,19 @@
                 },
                 "example": {
                   "id": "00000000-0000-0000-0000-000000000001",
+                  "to": "+254700000001",
+                  "created_at": "2026-09-13T10:00:00Z",
                   "state": "completed",
                   "country": "KE",
                   "carrier": "Safaricom",
                   "ported": false,
                   "valid": true,
-                  "source": "hlr",
-                  "price": "1.000000",
+                  "price": "4.000000",
                   "currency": "KES",
                   "checked_at": "2026-09-13T10:00:00Z",
-                  "cached": true,
-                  "fresh": false
+                  "cached": false,
+                  "fresh": true,
+                  "free_repeat_until": "2026-09-13T10:02:00Z"
                 }
               }
             }
@@ -12290,17 +12365,19 @@
                 },
                 "example": {
                   "id": "00000000-0000-0000-0000-000000000001",
+                  "to": "+254700000001",
+                  "created_at": "2026-09-13T10:00:00Z",
                   "state": "queued",
                   "country": "KE",
                   "carrier": null,
                   "ported": null,
                   "valid": null,
-                  "source": null,
-                  "price": "1.000000",
+                  "price": "4.000000",
                   "currency": "KES",
                   "checked_at": null,
                   "cached": false,
-                  "fresh": false
+                  "fresh": false,
+                  "free_repeat_until": null
                 }
               }
             }
@@ -12318,7 +12395,14 @@
             "$ref": "#/components/responses/Problem"
           },
           "409": {
-            "$ref": "#/components/responses/Problem"
+            "description": "Idempotency conflict or lookup_quote_changed. A zero quote that expires or a paid quote superseded by a free repeat is rejected before funds are held.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
           },
           "422": {
             "$ref": "#/components/responses/Problem"
@@ -12387,15 +12471,19 @@
                 },
                 "example": {
                   "id": "00000000-0000-0000-0000-000000000001",
+                  "to": "+254700000001",
+                  "created_at": "2026-09-13T10:00:00Z",
                   "state": "completed",
                   "country": "KE",
                   "carrier": "Safaricom",
                   "ported": false,
                   "valid": true,
-                  "source": "hlr",
-                  "price": "1.000000",
+                  "price": "4.000000",
                   "currency": "KES",
-                  "checked_at": "2026-09-13T10:00:00Z"
+                  "checked_at": "2026-09-13T10:00:00Z",
+                  "cached": false,
+                  "fresh": true,
+                  "free_repeat_until": "2026-09-13T10:02:00Z"
                 }
               }
             }
@@ -12791,6 +12879,8 @@
         "type": "object",
         "required": [
           "id",
+          "to",
+          "created_at",
           "state",
           "country",
           "carrier",
@@ -12800,12 +12890,24 @@
           "currency",
           "checked_at",
           "cached",
-          "fresh"
+          "fresh",
+          "free_repeat_until"
         ],
         "properties": {
           "id": {
             "type": "string",
             "format": "uuid"
+          },
+          "to": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Normalized E.164 destination, or null after privacy retention removes it."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
           },
           "state": {
             "type": "string",
@@ -12842,11 +12944,11 @@
             "description": "Null means no authoritative validity result, including sandbox mock."
           },
           "source": {
-            "description": "Optional legacy classification.",
             "type": [
               "string",
               "null"
             ],
+            "description": "Legacy compatibility classification. It does not identify a supplier or indicate evidence freshness or validity.",
             "enum": [
               "prefix",
               "hlr",
@@ -12870,13 +12972,21 @@
             ],
             "format": "date-time"
           },
+          "free_repeat_until": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Latest qualifying paid capture deadline for this workspace, environment and number, including an elapsed deadline. A free repeat does not extend it."
+          },
           "cached": {
             "type": "boolean",
-            "description": "Saved evidence was reused without another external check."
+            "description": "Saved network evidence was reused without another external check."
           },
           "fresh": {
             "type": "boolean",
-            "description": "Whether evidence is within its freshness window. Older evidence is historical as of checked_at."
+            "description": "Evidence is within its freshness window. False means historical or unavailable evidence; refer to checked_at."
           }
         }
       },

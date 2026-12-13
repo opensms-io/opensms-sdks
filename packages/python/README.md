@@ -65,7 +65,7 @@ print(result["valid"], result["attempts_left"])
 quote = client.lookups.quote(to="+254712345678")
 ```
 
-Call the quote with a key that has `lookup:read` before requesting a live check. Use its `available` flag and effective workspace price and currency to decide whether to proceed. The quote is read-only. Saved results may still carry the quoted fee.
+Call the quote with a key that has `lookup:read` before requesting a live check. Use its `available` flag and effective workspace price and currency to decide whether to proceed. The quote is read-only. Saved results may still carry the quoted fee. An active free repeat has a zero price and a non-null `free_repeat_until` deadline, independent of evidence freshness. An unavailable quote can include a `reason` code.
 
 On a quote, `cached` indicates saved evidence is available. On a lookup, it indicates saved evidence was reused. `fresh` reports whether the evidence is within its freshness window. The evidence timestamp on the wire, `checked_at`, records when the evidence was obtained. Historical evidence gives no guarantee about current number status. Carrier, portability, validity, and the timestamp can be null.
 

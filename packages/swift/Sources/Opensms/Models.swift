@@ -288,6 +288,9 @@ public struct OtpVerification: Decodable {
 /// A number lookup (HLR or prefix).
 public struct Lookup: Decodable {
     public let id: String
+    /// Normalized destination, which may be removed by privacy retention.
+    public let to: String?
+    public let createdAt: Date?
     /// `queued|submitting|unknown|completed|failed`
     public let state: String?
     public let country: String?
@@ -299,12 +302,16 @@ public struct Lookup: Decodable {
     public let price: String?
     public let currency: String?
     public let checkedAt: Date?
+    /// Most recent qualifying free-repeat deadline, which may have elapsed.
+    public let freeRepeatUntil: Date?
     public let cached: Bool?
     public let fresh: Bool?
 
     enum CodingKeys: String, CodingKey {
-        case id, state, country, carrier, ported, valid, source, price, currency, cached, fresh
+        case id, to, state, country, carrier, ported, valid, source, price, currency, cached, fresh
         case checkedAt = "checked_at"
+        case createdAt = "created_at"
+        case freeRepeatUntil = "free_repeat_until"
     }
 }
 
@@ -317,11 +324,16 @@ public struct LookupQuote: Decodable {
     public let cached: Bool
     public let fresh: Bool
     public let checkedAt: Date?
+    /// Deadline for a free repeat in the same workspace, when available.
+    public let freeRepeatUntil: Date?
     public let available: Bool
+    /// Neutral reason when the lookup is unavailable.
+    public let reason: String?
 
     enum CodingKeys: String, CodingKey {
-        case to, country, price, currency, cached, fresh, available
+        case to, country, price, currency, cached, fresh, available, reason
         case checkedAt = "checked_at"
+        case freeRepeatUntil = "free_repeat_until"
     }
 }
 

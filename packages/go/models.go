@@ -263,30 +263,35 @@ type CreateLookupParams struct {
 
 // Lookup is a number lookup.
 type Lookup struct {
-	ID        string     `json:"id"`
-	State     string     `json:"state"`
-	Country   string     `json:"country"`
-	Carrier   *string    `json:"carrier"`
-	Ported    *bool      `json:"ported"`
-	Valid     *bool      `json:"valid"`
-	Source    string     `json:"source"`
-	Price     string     `json:"price"`
-	Currency  string     `json:"currency"`
-	CheckedAt *time.Time `json:"checked_at"`
-	Cached    *bool      `json:"cached"`
-	Fresh     *bool      `json:"fresh"`
+	ID              string     `json:"id"`
+	To              *string    `json:"to"`
+	CreatedAt       *time.Time `json:"created_at"`
+	State           string     `json:"state"`
+	Country         string     `json:"country"`
+	Carrier         *string    `json:"carrier"`
+	Ported          *bool      `json:"ported"`
+	Valid           *bool      `json:"valid"`
+	Source          string     `json:"source"`
+	Price           string     `json:"price"`
+	Currency        string     `json:"currency"`
+	CheckedAt       *time.Time `json:"checked_at"`
+	FreeRepeatUntil *time.Time `json:"free_repeat_until"`
+	Cached          *bool      `json:"cached"`
+	Fresh           *bool      `json:"fresh"`
 }
 
 // LookupQuote is the effective workspace price and saved evidence status.
 type LookupQuote struct {
-	To        string     `json:"to"`
-	Country   string     `json:"country"`
-	Price     string     `json:"price"`
-	Currency  string     `json:"currency"`
-	Cached    bool       `json:"cached"`
-	Fresh     bool       `json:"fresh"`
-	CheckedAt *time.Time `json:"checked_at"`
-	Available bool       `json:"available"`
+	To              string     `json:"to"`
+	Country         string     `json:"country"`
+	Price           string     `json:"price"`
+	Currency        string     `json:"currency"`
+	Cached          bool       `json:"cached"`
+	Fresh           bool       `json:"fresh"`
+	CheckedAt       *time.Time `json:"checked_at"`
+	FreeRepeatUntil *time.Time `json:"free_repeat_until"`
+	Available       bool       `json:"available"`
+	Reason          string     `json:"reason,omitempty"`
 }
 
 // ----------------------------------------------------------------- contacts

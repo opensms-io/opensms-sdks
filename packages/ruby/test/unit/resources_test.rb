@@ -11,17 +11,25 @@ class ResourcesTest < Minitest::Test
   def test_lookup_quote_preserves_nullable_evidence_and_freshness
     to = "+254700000001"
     quote = { to: to, country: "KE", price: "4.000000", currency: "KES",
-              cached: true, fresh: false, checked_at: nil, available: true }
-    lookup = { id: "lookup", carrier: nil, ported: nil, valid: nil, checked_at: nil,
+              cached: true, fresh: false, checked_at: nil, free_repeat_until: nil, available: true }
+    free_repeat = quote.merge(price: "0.000000", checked_at: "2026-09-13T10:00:00Z", free_repeat_until: "2026-09-13T10:02:00Z")
+    unavailable = quote.merge(cached: false, available: false, reason: "lookup_unavailable")
+    lookup = { id: "lookup", to: nil, created_at: "2026-09-13T10:00:00Z",
+               free_repeat_until: nil, carrier: nil, ported: nil, valid: nil, checked_at: nil,
                source: "hlr", cached: true, fresh: false }
-    @http.enqueue(body: quote).enqueue(body: lookup).enqueue(body: { id: "legacy" })
+    free_lookup = lookup.merge(id: "free", to: to, free_repeat_until: "2026-09-13T10:02:00Z")
+    @http.enqueue(body: quote).enqueue(body: free_repeat).enqueue(body: unavailable)
+         .enqueue(body: lookup).enqueue(body: free_lookup).enqueue(body: { id: "legacy" })
 
     assert_equal quote, @client.lookups.quote(to: to)
     assert_equal :get, @http.last.method
     assert_equal "/v1/lookup/quote", @http.last.path
     assert_equal "to=%2B254700000001", @http.last.query
     refute @http.last.headers.key?("Idempotency-Key")
+    assert_equal free_repeat, @client.lookups.quote(to: to)
+    assert_equal unavailable, @client.lookups.quote(to: to)
     assert_equal lookup, @client.lookups.get("lookup")
+    assert_equal free_lookup, @client.lookups.get("free")
     assert_equal({ id: "legacy" }, @client.lookups.get("legacy"))
   end
 

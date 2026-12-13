@@ -687,14 +687,22 @@ def test_routes(call, method, path):
 def test_lookup_quote_and_nullable_freshness():
     to = "+254700000001"
     quote = dict(to=to, country="KE", price="4.000000", currency="KES",
-                 cached=True, fresh=False, checked_at=None, available=True)
-    lookup = dict(id="lookup", carrier=None, ported=None, valid=None,
+                 cached=True, fresh=False, checked_at=None, free_repeat_until=None, available=True)
+    free_repeat = dict(quote, price="0.000000", checked_at="2026-09-13T10:00:00Z",
+                       free_repeat_until="2026-09-13T10:02:00Z")
+    unavailable = dict(quote, available=False, cached=False, reason="lookup_unavailable")
+    lookup = dict(id="lookup", to=None, created_at="2026-09-13T10:00:00Z", free_repeat_until=None, carrier=None, ported=None, valid=None,
                   checked_at=None, source="hlr", cached=True, fresh=False)
-    client, transport, _ = make(resp(200, quote), resp(200, lookup), resp(200, {"id": "legacy"}))
+    free_lookup = dict(lookup, id="free", to=to, free_repeat_until="2026-09-13T10:02:00Z")
+    client, transport, _ = make(resp(200, quote), resp(200, free_repeat), resp(200, unavailable),
+                                resp(200, lookup), resp(200, free_lookup), resp(200, {"id": "legacy"}))
 
     assert client.lookups.quote(to=to) == quote
     assert transport.last.method == "GET"
     assert transport.last.url == "http://host/v1/lookup/quote?to=%2B254700000001"
     assert header(transport.last, "Idempotency-Key") is None
+    assert client.lookups.quote(to=to) == free_repeat
+    assert client.lookups.quote(to=to) == unavailable
     assert client.lookups.get("lookup") == lookup
+    assert client.lookups.get("free") == free_lookup
     assert client.lookups.get("legacy") == {"id": "legacy"}

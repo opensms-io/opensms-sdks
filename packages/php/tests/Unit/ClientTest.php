@@ -62,12 +62,20 @@ final class ClientTest extends TestCase
     {
         $to = '+254700000001';
         $quote = ['to' => $to, 'country' => 'KE', 'price' => '4.000000', 'currency' => 'KES',
-            'cached' => true, 'fresh' => false, 'checked_at' => null, 'available' => true];
-        $lookup = ['id' => 'lookup', 'carrier' => null, 'ported' => null, 'valid' => null,
+            'cached' => true, 'fresh' => false, 'checked_at' => null, 'free_repeat_until' => null, 'available' => true];
+        $freeRepeat = array_replace($quote, ['price' => '0.000000', 'checked_at' => '2026-09-13T10:00:00Z',
+            'free_repeat_until' => '2026-09-13T10:02:00Z']);
+        $unavailable = array_replace($quote, ['cached' => false, 'available' => false, 'reason' => 'lookup_unavailable']);
+        $lookup = ['id' => 'lookup', 'to' => null, 'created_at' => '2026-09-13T10:00:00Z',
+            'free_repeat_until' => null, 'carrier' => null, 'ported' => null, 'valid' => null,
             'checked_at' => null, 'source' => 'hlr', 'cached' => true, 'fresh' => false];
+        $freeLookup = array_replace($lookup, ['id' => 'free', 'to' => $to, 'free_repeat_until' => '2026-09-13T10:02:00Z']);
         $c = $this->client([
             MockHandler::json(200, $quote),
+            MockHandler::json(200, $freeRepeat),
+            MockHandler::json(200, $unavailable),
             MockHandler::json(200, $lookup),
+            MockHandler::json(200, $freeLookup),
             MockHandler::json(200, ['id' => 'legacy']),
         ]);
 
@@ -76,7 +84,10 @@ final class ClientTest extends TestCase
         $this->assertSame('GET', $request['method']);
         $this->assertSame('http://mock.test/v1/lookup/quote?to=%2B254700000001', $request['url']);
         $this->assertArrayNotHasKey('Idempotency-Key', $request['headers']);
+        $this->assertSame($freeRepeat, $c->lookups->quote(['to' => $to]));
+        $this->assertSame($unavailable, $c->lookups->quote(['to' => $to]));
         $this->assertSame($lookup, $c->lookups->get('lookup'));
+        $this->assertSame($freeLookup, $c->lookups->get('free'));
         $this->assertSame(['id' => 'legacy'], $c->lookups->get('legacy'));
     }
 

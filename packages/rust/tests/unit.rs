@@ -652,12 +652,30 @@ async fn lookup_quote_preserves_nullable_evidence_and_freshness() {
         resp(
             200,
             json!({"to": to, "country": "KE", "price": "4.000000", "currency": "KES",
-                   "cached": true, "fresh": false, "checked_at": null, "available": true}),
+                   "cached": true, "fresh": false, "checked_at": null, "free_repeat_until": null, "available": true}),
         ),
         resp(
             200,
-            json!({"id": "lookup", "carrier": null, "ported": null, "valid": null,
-                   "checked_at": null, "source": "hlr", "cached": true, "fresh": false}),
+            json!({"to": to, "country": "KE", "price": "0.000000", "currency": "KES",
+                   "cached": true, "fresh": true, "checked_at": "2026-12-13T07:30:00Z",
+                   "free_repeat_until": "2026-12-13T07:32:00Z", "available": true}),
+        ),
+        resp(
+            200,
+            json!({"to": to, "country": "KE", "price": "4.000000", "currency": "KES",
+                   "cached": false, "fresh": false, "checked_at": null, "free_repeat_until": null,
+                   "available": false, "reason": "lookup_pending_review"}),
+        ),
+        resp(
+            200,
+            json!({"id": "lookup", "to": null, "created_at": "2026-12-13T07:30:00Z",
+                   "carrier": null, "ported": null, "valid": null, "checked_at": null,
+                   "free_repeat_until": null, "source": "hlr", "cached": true, "fresh": false}),
+        ),
+        resp(
+            200,
+            json!({"id": "paid", "to": to, "created_at": "2026-12-13T07:30:00Z",
+                   "free_repeat_until": "2026-12-13T07:32:00Z"}),
         ),
         resp(200, json!({"id": "legacy"})),
     ]);
@@ -671,21 +689,51 @@ async fn lookup_quote_preserves_nullable_evidence_and_freshness() {
     assert!(!quote.fresh);
     assert!(quote.available);
     assert_eq!(quote.checked_at, None);
+    assert_eq!(quote.free_repeat_until, None);
+    assert_eq!(quote.reason, None);
     let requests = t.requests();
     let request = &requests[0];
     assert_eq!(request.method, "GET");
-    assert_eq!(request.url, "http://host/v1/lookup/quote?to=%2B254700000001");
+    assert_eq!(
+        request.url,
+        "http://host/v1/lookup/quote?to=%2B254700000001"
+    );
     assert!(request.header("idempotency-key").is_none());
+
+    let repeat_quote = lookups.quote(to).await.unwrap();
+    assert_eq!(
+        repeat_quote.checked_at.as_deref(),
+        Some("2026-12-13T07:30:00Z")
+    );
+    assert_eq!(
+        repeat_quote.free_repeat_until.as_deref(),
+        Some("2026-12-13T07:32:00Z")
+    );
+    let unavailable = lookups.quote(to).await.unwrap();
+    assert!(!unavailable.available);
+    assert_eq!(unavailable.free_repeat_until, None);
+    assert_eq!(unavailable.reason.as_deref(), Some("lookup_pending_review"));
 
     let lookup = lookups.get("lookup").await.unwrap();
     assert_eq!(lookup.carrier, None);
     assert_eq!(lookup.ported, None);
     assert_eq!(lookup.valid, None);
     assert_eq!(lookup.checked_at, None);
+    assert_eq!(lookup.to, None);
+    assert_eq!(lookup.created_at.as_deref(), Some("2026-12-13T07:30:00Z"));
+    assert_eq!(lookup.free_repeat_until, None);
     assert_eq!(lookup.source.as_deref(), Some("hlr"));
     assert_eq!(lookup.cached, Some(true));
     assert_eq!(lookup.fresh, Some(false));
+    let paid = lookups.get("paid").await.unwrap();
+    assert_eq!(paid.to.as_deref(), Some(to));
+    assert_eq!(
+        paid.free_repeat_until.as_deref(),
+        Some("2026-12-13T07:32:00Z")
+    );
     let legacy = lookups.get("legacy").await.unwrap();
+    assert_eq!(legacy.created_at, None);
+    assert_eq!(legacy.free_repeat_until, None);
     assert_eq!(legacy.cached, None);
     assert_eq!(legacy.fresh, None);
 }

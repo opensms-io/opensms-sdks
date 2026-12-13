@@ -19,8 +19,11 @@ namespace Opensms.Tests
         {
             const string to = "+254700000001";
             var (c, h, _) = Fx.Client(m => m
-                .Then(HttpStatusCode.OK, """{"to":"+254700000001","country":"KE","price":"4.000000","currency":"KES","cached":true,"fresh":false,"checked_at":null,"available":true}""")
-                .Then(HttpStatusCode.OK, """{"id":"lookup","carrier":null,"ported":null,"valid":null,"checked_at":null,"source":"hlr","cached":true,"fresh":false}""")
+                .Then(HttpStatusCode.OK, """{"to":"+254700000001","country":"KE","price":"4.000000","currency":"KES","cached":true,"fresh":false,"checked_at":null,"free_repeat_until":null,"available":true}""")
+                .Then(HttpStatusCode.OK, """{"to":"+254700000001","country":"KE","price":"0.000000","currency":"KES","cached":true,"fresh":true,"checked_at":"2026-12-13T07:30:00Z","free_repeat_until":"2026-12-13T07:32:00Z","available":true}""")
+                .Then(HttpStatusCode.OK, """{"to":"+254700000001","country":"KE","price":"4.000000","currency":"KES","cached":false,"fresh":false,"checked_at":null,"free_repeat_until":null,"available":false,"reason":"lookup_pending_review"}""")
+                .Then(HttpStatusCode.OK, """{"id":"lookup","to":null,"created_at":"2026-12-13T07:30:00Z","carrier":null,"ported":null,"valid":null,"checked_at":null,"free_repeat_until":null,"source":"hlr","cached":true,"fresh":false}""")
+                .Then(HttpStatusCode.OK, """{"id":"paid","to":"+254700000001","created_at":"2026-12-13T07:30:00Z","free_repeat_until":"2026-12-13T07:32:00Z"}""")
                 .Then(HttpStatusCode.OK, """{"id":"legacy"}"""));
 
             var quote = await c.Lookups.QuoteAsync(to);
@@ -29,19 +32,37 @@ namespace Opensms.Tests
             Assert.False(quote.Fresh);
             Assert.True(quote.Available);
             Assert.Null(quote.CheckedAt);
+            Assert.Null(quote.FreeRepeatUntil);
+            Assert.Null(quote.Reason);
             Assert.Equal(HttpMethod.Get, h.Requests[0].Method);
             Assert.Equal("/v1/lookup/quote?to=%2B254700000001", h.Requests[0].Uri.PathAndQuery);
             Assert.Null(h.Requests[0].Header("Idempotency-Key"));
+
+            var repeatQuote = await c.Lookups.QuoteAsync(to);
+            Assert.NotNull(repeatQuote.CheckedAt);
+            Assert.Equal(repeatQuote.CheckedAt.Value.AddMinutes(2), repeatQuote.FreeRepeatUntil);
+            var unavailable = await c.Lookups.QuoteAsync(to);
+            Assert.False(unavailable.Available);
+            Assert.Null(unavailable.FreeRepeatUntil);
+            Assert.Equal("lookup_pending_review", unavailable.Reason);
 
             var lookup = await c.Lookups.GetAsync("lookup");
             Assert.Null(lookup.Carrier);
             Assert.Null(lookup.Ported);
             Assert.Null(lookup.Valid);
             Assert.Null(lookup.CheckedAt);
+            Assert.Null(lookup.To);
+            Assert.Equal(repeatQuote.CheckedAt, lookup.CreatedAt);
+            Assert.Null(lookup.FreeRepeatUntil);
             Assert.Equal("hlr", lookup.Source);
             Assert.True(lookup.Cached);
             Assert.False(lookup.Fresh);
+            var paid = await c.Lookups.GetAsync("paid");
+            Assert.Equal(to, paid.To);
+            Assert.Equal(repeatQuote.FreeRepeatUntil, paid.FreeRepeatUntil);
             var legacy = await c.Lookups.GetAsync("legacy");
+            Assert.Null(legacy.CreatedAt);
+            Assert.Null(legacy.FreeRepeatUntil);
             Assert.Null(legacy.Cached);
             Assert.Null(legacy.Fresh);
         }

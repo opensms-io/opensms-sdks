@@ -43,11 +43,26 @@ class OpensmsClientTest {
         MockTransport mt = new MockTransport()
                 .reply(200, """
                     {"to":"+254700000001","country":"KE","price":"4.000000","currency":"KES",
-                     "cached":true,"fresh":false,"checked_at":null,"available":true}
+                     "cached":true,"fresh":false,"checked_at":null,"free_repeat_until":null,"available":true}
                     """)
                 .reply(200, """
-                    {"id":"lookup","carrier":null,"ported":null,"valid":null,"checked_at":null,
+                    {"to":"+254700000001","country":"KE","price":"0.000000","currency":"KES",
+                     "cached":true,"fresh":true,"checked_at":"2026-12-13T07:30:00Z",
+                     "free_repeat_until":"2026-12-13T07:32:00Z","available":true}
+                    """)
+                .reply(200, """
+                    {"to":"+254700000001","country":"KE","price":"4.000000","currency":"KES",
+                     "cached":false,"fresh":false,"checked_at":null,"free_repeat_until":null,
+                     "available":false,"reason":"lookup_pending_review"}
+                    """)
+                .reply(200, """
+                    {"id":"lookup","to":null,"created_at":"2026-12-13T07:30:00Z","carrier":null,
+                     "ported":null,"valid":null,"checked_at":null,"free_repeat_until":null,
                      "source":"hlr","cached":true,"fresh":false}
+                    """)
+                .reply(200, """
+                    {"id":"paid","to":"+254700000001","created_at":"2026-12-13T07:30:00Z",
+                     "free_repeat_until":"2026-12-13T07:32:00Z"}
                     """)
                 .reply(200, """
                     {"id":"legacy"}
@@ -60,20 +75,37 @@ class OpensmsClientTest {
         assertFalse(quote.fresh);
         assertTrue(quote.available);
         assertNull(quote.checkedAt);
+        assertNull(quote.freeRepeatUntil);
+        assertNull(quote.reason);
         assertEquals("GET", mt.last().method());
         assertEquals("/v1/lookup/quote", mt.last().uri().getRawPath());
         assertEquals("to=%2B254700000001", mt.last().uri().getRawQuery());
         assertNull(mt.last().header("Idempotency-Key"));
+
+        var repeatQuote = lookups.quote(to);
+        assertEquals(repeatQuote.checkedAt.plusMinutes(2), repeatQuote.freeRepeatUntil);
+        var unavailable = lookups.quote(to);
+        assertFalse(unavailable.available);
+        assertNull(unavailable.freeRepeatUntil);
+        assertEquals("lookup_pending_review", unavailable.reason);
 
         var lookup = lookups.get("lookup");
         assertNull(lookup.carrier);
         assertNull(lookup.ported);
         assertNull(lookup.valid);
         assertNull(lookup.checkedAt);
+        assertNull(lookup.to);
+        assertEquals(repeatQuote.checkedAt, lookup.createdAt);
+        assertNull(lookup.freeRepeatUntil);
         assertEquals("hlr", lookup.source);
         assertEquals(Boolean.TRUE, lookup.cached);
         assertEquals(Boolean.FALSE, lookup.fresh);
+        var paid = lookups.get("paid");
+        assertEquals(to, paid.to);
+        assertEquals(repeatQuote.freeRepeatUntil, paid.freeRepeatUntil);
         var legacy = lookups.get("legacy");
+        assertNull(legacy.createdAt);
+        assertNull(legacy.freeRepeatUntil);
         assertNull(legacy.cached);
         assertNull(legacy.fresh);
     }

@@ -149,6 +149,8 @@ class OtpVerifyResult(TypedDict, total=False):
 
 class Lookup(TypedDict, total=False):
     id: str
+    to: Optional[str]
+    created_at: str
     state: str
     country: str
     carrier: Optional[str]
@@ -158,11 +160,16 @@ class Lookup(TypedDict, total=False):
     price: str
     currency: str
     checked_at: Optional[str]
+    free_repeat_until: Optional[str]
     cached: bool
     fresh: bool
 
 
-class LookupQuote(TypedDict):
+class _LookupQuoteReason(TypedDict, total=False):
+    reason: str
+
+
+class LookupQuote(_LookupQuoteReason):
     to: str
     country: str
     price: str
@@ -170,6 +177,7 @@ class LookupQuote(TypedDict):
     cached: bool
     fresh: bool
     checked_at: Optional[str]
+    free_repeat_until: Optional[str]
     available: bool
 
 

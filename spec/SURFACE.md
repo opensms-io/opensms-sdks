@@ -202,17 +202,21 @@ In sandbox the code can be read back from `sandbox.listMessages()` text.
 
 ## lookups (3)
 
-Lookup: `id`, `state` `queued|submitting|unknown|completed|failed`, `country`,
+Lookup: `id`, `to` string|null, `created_at` datetime, `state` `queued|submitting|unknown|completed|failed`, `country`,
 `carrier` string|null, `ported` bool|null, `valid` bool|null, `source`
 string|null (`prefix|hlr|mock`, legacy), `price` decimal string, `currency`,
-`checked_at` datetime|null, `cached` bool, `fresh` bool.
+`checked_at` datetime|null, `free_repeat_until` datetime|null, `cached` bool, `fresh` bool.
 
 LookupQuote: `to`, `country`, `price` decimal string, `currency`, `cached` bool,
-`fresh` bool, `checked_at` datetime|null, `available` bool.
+`fresh` bool, `checked_at` datetime|null, `free_repeat_until` datetime|null,
+`available` bool and optional `reason` when unavailable.
 
 Run preflight with `quote({to})` before requesting a live lookup. The quote reports
 the effective workspace price and whether saved evidence is available. A quote
-does not reserve funds. Saved results may still carry the quoted fee.
+does not reserve funds. A paid check grants a two-minute repeat window for the
+same workspace and number. The quote reports an active deadline or null. An
+operation can retain an elapsed deadline. Repeats leave the deadline and the
+original evidence timestamp unchanged. Saved results may still carry a fee.
 
 On a lookup, `cached` indicates saved evidence was reused. `fresh` reports whether
 evidence is within its freshness window. `checked_at` timestamps the evidence.

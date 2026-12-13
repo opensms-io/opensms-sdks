@@ -140,6 +140,9 @@ namespace Opensms
     public sealed class Lookup
     {
         [JsonPropertyName("id")] public string Id { get; set; } = "";
+        /// <summary>Normalized destination, which may be removed by privacy retention.</summary>
+        [JsonPropertyName("to")] public string? To { get; set; }
+        [JsonPropertyName("created_at")] public DateTimeOffset? CreatedAt { get; set; }
         /// <summary><c>queued|submitting|unknown|completed|failed</c>.</summary>
         [JsonPropertyName("state")] public string? State { get; set; }
         [JsonPropertyName("country")] public string? Country { get; set; }
@@ -151,6 +154,8 @@ namespace Opensms
         [JsonPropertyName("price")] public string? Price { get; set; }
         [JsonPropertyName("currency")] public string? Currency { get; set; }
         [JsonPropertyName("checked_at")] public DateTimeOffset? CheckedAt { get; set; }
+        /// <summary>Most recent qualifying free-repeat deadline, which may have elapsed.</summary>
+        [JsonPropertyName("free_repeat_until")] public DateTimeOffset? FreeRepeatUntil { get; set; }
         [JsonPropertyName("cached")] public bool? Cached { get; set; }
         [JsonPropertyName("fresh")] public bool? Fresh { get; set; }
     }
@@ -165,7 +170,11 @@ namespace Opensms
         [JsonPropertyName("cached")] public required bool Cached { get; set; }
         [JsonPropertyName("fresh")] public required bool Fresh { get; set; }
         [JsonPropertyName("checked_at")] public DateTimeOffset? CheckedAt { get; set; }
+        /// <summary>Deadline for a free repeat in the same workspace, or null.</summary>
+        [JsonPropertyName("free_repeat_until")] public DateTimeOffset? FreeRepeatUntil { get; set; }
         [JsonPropertyName("available")] public required bool Available { get; set; }
+        /// <summary>Neutral reason when the lookup is unavailable, or null.</summary>
+        [JsonPropertyName("reason")] public string? Reason { get; set; }
     }
 
     /// <summary>Parameters for <see cref="LookupsResource.CreateAsync"/>.</summary>

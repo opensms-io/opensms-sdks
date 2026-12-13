@@ -271,7 +271,10 @@ zero-delay sleeper that records requested delays.
     ignored.
 21. **Lookup quotes and evidence**: a GET quote percent-encodes the destination
     and sends no idempotency key. Preserve the quoted decimal price, currency,
-    availability, cache and freshness flags, and nullable evidence timestamp.
+    availability, optional reason, cache and freshness flags, nullable evidence
+    timestamp and nullable free-repeat deadline. Check populated and null
+    deadlines separately. Keep operation creation time separate from evidence
+    time and allow the destination to be null after privacy retention.
     A lookup preserves null carrier, porting, validity, and evidence timestamp,
     along with explicit cache and freshness flags and the optional legacy
     source. An older response without freshness flags leaves them absent.
