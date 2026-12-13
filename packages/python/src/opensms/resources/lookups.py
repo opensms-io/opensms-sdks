@@ -5,12 +5,16 @@ from __future__ import annotations
 from typing import Optional
 
 from .._serialize import path_id
-from ..models import Lookup
+from ..models import Lookup, LookupQuote
 from ._base import Resource
 
 
 class Lookups(Resource):
     """Number lookups (HLR). Accessed as ``client.lookups``."""
+
+    def quote(self, *, to: str) -> LookupQuote:
+        """Read the effective workspace price and saved evidence status."""
+        return self._t.request("GET", "/v1/lookup/quote", query={"to": to})
 
     def create(self, *, to: str, idempotency_key: Optional[str] = None) -> Lookup:
         """Look up a number. Returns the completed lookup, or a pending one

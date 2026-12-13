@@ -250,6 +250,19 @@ export interface Lookup {
   price?: string;
   currency?: string;
   checkedAt?: string | null;
+  cached?: boolean;
+  fresh?: boolean;
+}
+
+export interface LookupQuote {
+  to: string;
+  country: string;
+  price: string;
+  currency: string;
+  cached: boolean;
+  fresh: boolean;
+  checkedAt: string | null;
+  available: boolean;
 }
 
 export interface CreateLookupParams {

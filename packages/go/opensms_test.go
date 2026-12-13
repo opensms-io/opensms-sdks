@@ -768,3 +768,42 @@ func TestSurfaceRoutes(t *testing.T) {
 		}
 	}
 }
+
+func TestLookupQuoteAndNullableFreshness(t *testing.T) {
+	const to = "+254700000001"
+	h := newHarness(t, []mockResponse{
+		{status: 200, body: `{"to":"+254700000001","country":"KE","price":"4.000000","currency":"KES","cached":true,"fresh":false,"checked_at":null,"available":true}`},
+		{status: 200, body: `{"id":"lookup","carrier":null,"ported":null,"valid":null,"checked_at":null,"source":"hlr","cached":true,"fresh":false}`},
+		{status: 200, body: `{"id":"legacy"}`},
+	})
+	ctx := context.Background()
+	quote, err := h.client.Lookups.Quote(ctx, to)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := LookupQuote{To: to, Country: "KE", Price: "4.000000", Currency: "KES", Cached: true, Available: true}
+	if *quote != want {
+		t.Fatalf("quote = %+v, want %+v", *quote, want)
+	}
+	req := h.mock.requests[0]
+	if req.method != "GET" || req.path != "/v1/lookup/quote" || !strings.HasSuffix(req.url, "?to=%2B254700000001") || req.header.Get("Idempotency-Key") != "" {
+		t.Fatalf("unexpected quote request: %+v", req)
+	}
+	lookup, err := h.client.Lookups.Get(ctx, "lookup")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if lookup.Carrier != nil || lookup.Ported != nil || lookup.Valid != nil || lookup.CheckedAt != nil || lookup.Source != "hlr" {
+		t.Fatalf("unexpected lookup evidence: %+v", *lookup)
+	}
+	if lookup.Cached == nil || !*lookup.Cached || lookup.Fresh == nil || *lookup.Fresh {
+		t.Fatalf("unexpected lookup freshness: %+v", *lookup)
+	}
+	legacy, err := h.client.Lookups.Get(ctx, "legacy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if legacy.Cached != nil || legacy.Fresh != nil {
+		t.Fatalf("legacy lookup reported freshness: %+v", *legacy)
+	}
+}

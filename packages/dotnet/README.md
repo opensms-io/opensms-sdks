@@ -84,6 +84,16 @@ if (check.Valid) { /* signed in */ } else Console.WriteLine($"{check.AttemptsLef
 ### Lookups
 
 ```csharp
+var quote = await client.Lookups.QuoteAsync("+254712345678");
+```
+
+Call the quote with a key that has `lookup:read` before requesting a live check. Use its `available` flag and effective workspace price and currency to decide whether to proceed. The quote is read-only. Saved results may still carry the quoted fee.
+
+On a quote, `cached` indicates saved evidence is available. On a lookup, it indicates saved evidence was reused. `fresh` reports whether the evidence is within its freshness window. The evidence timestamp on the wire, `checked_at`, records when the evidence was obtained. Historical evidence gives no guarantee about current number status. Carrier, portability, validity, and the timestamp can be null.
+
+Read an `unknown` operation by ID to check its status. Never retry it automatically with a new idempotency key.
+
+```csharp
 var lookup = await client.Lookups.CreateAsync(new CreateLookupParams { To = "+254712345678" });
 var again = await client.Lookups.GetAsync(lookup.Id);
 ```

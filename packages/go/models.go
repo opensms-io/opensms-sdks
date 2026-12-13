@@ -273,6 +273,20 @@ type Lookup struct {
 	Price     string     `json:"price"`
 	Currency  string     `json:"currency"`
 	CheckedAt *time.Time `json:"checked_at"`
+	Cached    *bool      `json:"cached"`
+	Fresh     *bool      `json:"fresh"`
+}
+
+// LookupQuote is the effective workspace price and saved evidence status.
+type LookupQuote struct {
+	To        string     `json:"to"`
+	Country   string     `json:"country"`
+	Price     string     `json:"price"`
+	Currency  string     `json:"currency"`
+	Cached    bool       `json:"cached"`
+	Fresh     bool       `json:"fresh"`
+	CheckedAt *time.Time `json:"checked_at"`
+	Available bool       `json:"available"`
 }
 
 // ----------------------------------------------------------------- contacts

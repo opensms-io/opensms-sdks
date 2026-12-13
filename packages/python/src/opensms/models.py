@@ -158,6 +158,19 @@ class Lookup(TypedDict, total=False):
     price: str
     currency: str
     checked_at: Optional[str]
+    cached: bool
+    fresh: bool
+
+
+class LookupQuote(TypedDict):
+    to: str
+    country: str
+    price: str
+    currency: str
+    cached: bool
+    fresh: bool
+    checked_at: Optional[str]
+    available: bool
 
 
 class Contact(TypedDict, total=False):

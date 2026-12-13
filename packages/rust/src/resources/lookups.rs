@@ -3,7 +3,8 @@
 use super::{idem, seg};
 use crate::error::Result;
 use crate::http::HttpClient;
-use crate::models::{CreateLookup, Lookup, RequestOptions};
+use crate::models::{CreateLookup, Lookup, LookupQuote, RequestOptions};
+use crate::util::encode;
 
 /// Accessed as `client.lookups()`.
 #[derive(Debug, Clone)]
@@ -14,6 +15,13 @@ pub struct Lookups {
 impl Lookups {
     pub(crate) fn new(http: HttpClient) -> Self {
         Self { http }
+    }
+
+    /// Read the effective workspace price and saved evidence status.
+    pub async fn quote(&self, to: &str) -> Result<LookupQuote> {
+        self.http
+            .get(&format!("/v1/lookup/quote?to={}", encode(to, false)))
+            .await
     }
 
     /// Request a lookup (`POST /v1/lookup`). Returns the completed lookup

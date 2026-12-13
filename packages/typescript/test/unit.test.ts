@@ -609,3 +609,23 @@ describe('resource wiring', () => {
     expect(await h3.client.otp.verify({ otpId: 'o', code: '000000' })).toEqual({ valid: false, attemptsLeft: 4 });
   });
 });
+
+it('quotes a number and preserves nullable lookup evidence and freshness', async () => {
+  const to = '+254700000001';
+  const { client, calls } = harness([
+    { status: 200, body: { to, country: 'KE', price: '4.000000', currency: 'KES', cached: true, fresh: false, checked_at: null, available: true } },
+    { status: 200, body: { id: 'lookup', carrier: null, ported: null, valid: null, checked_at: null, source: 'hlr', cached: true, fresh: false } },
+    { status: 200, body: { id: 'legacy' } },
+  ]);
+  expect(await client.lookups.quote({ to })).toEqual({
+    to, country: 'KE', price: '4.000000', currency: 'KES', cached: true, fresh: false, checkedAt: null, available: true,
+  });
+  expect(calls[0]).toMatchObject({ method: 'GET', url: 'https://opensms.io/v1/lookup/quote?to=%2B254700000001' });
+  expect(calls[0]!.headers['idempotency-key']).toBeUndefined();
+  expect(await client.lookups.get('lookup')).toMatchObject({
+    carrier: null, ported: null, valid: null, checkedAt: null, source: 'hlr', cached: true, fresh: false,
+  });
+  const legacy = await client.lookups.get('legacy');
+  expect(legacy.cached).toBeUndefined();
+  expect(legacy.fresh).toBeUndefined();
+});

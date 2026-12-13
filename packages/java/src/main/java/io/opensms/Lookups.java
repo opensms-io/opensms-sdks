@@ -1,6 +1,7 @@
 package io.opensms;
 
 import io.opensms.models.Lookup;
+import io.opensms.models.LookupQuote;
 
 import java.util.Map;
 
@@ -11,6 +12,15 @@ public final class Lookups {
 
     Lookups(ApiTransport t) {
         this.t = t;
+    }
+
+    /**
+     * @param to number in E.164.
+     * @return the effective workspace price and saved evidence status.
+     */
+    public LookupQuote quote(String to) {
+        return t.get("/v1/lookup/quote", Query.of().add("to", Wire.require(to, "to")),
+                ApiTransport.type(LookupQuote.class));
     }
 
     /**

@@ -12101,11 +12101,97 @@
         }
       }
     },
+    "/v1/lookup/quote": {
+      "get": {
+        "operationId": "quoteLookup",
+        "summary": "Quote a number check before requesting it",
+        "description": "Requires lookup:read or owner/admin/developer workspace membership. Sessions must select a workspace and environment. Returns the effective workspace price and whether a saved result is available. A completed paid check grants the same workspace a free repeat for the same number until two minutes after capture; during that window the quote price is zero and free_repeat_until is a future timestamp. A quote does not reserve funds. The standard Kenya price is KES 4, while workspace overrides and the returned quote are authoritative. Network, porting and validity results may be null.",
+        "security": [
+          {
+            "Session": []
+          },
+          {
+            "ApiKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-Workspace-ID",
+            "in": "header",
+            "description": "Session workspace membership scope; API keys derive workspace and reject conflicting headers.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-Environment",
+            "in": "header",
+            "description": "Required for sessions; API keys derive environment and reject conflicts.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "sandbox",
+                "live"
+              ]
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": true,
+            "description": "International destination normalized by backend E.164 validation.",
+            "schema": {
+              "type": "string",
+              "example": "+254700000001"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Effective lookup price and saved-result availability",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LookupQuote"
+                },
+                "example": {
+                  "to": "+254700000001",
+                  "country": "KE",
+                  "price": "4.000000",
+                  "currency": "KES",
+                  "cached": true,
+                  "fresh": true,
+                  "checked_at": "2026-09-13T10:00:00Z",
+                  "free_repeat_until": null,
+                  "available": true
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
+      }
+    },
     "/v1/lookup": {
       "post": {
         "operationId": "requestLookup",
         "summary": "Request an asynchronous scoped number lookup",
-        "description": "Requires lookup:request API key scope, or owner/admin/developer customer session. A live owner session additionally requires activated two-factor authentication. Cookie mode uses the same role checks and CSRF header. Live requests require eligible workspace/provider configuration and reserve the immutable price against available wallet funds and spend cap. Sandbox uses mock data with no carrier/validity claim. Fresh compatible cache can complete synchronously. Idempotency is workspace/environment scoped: identical key and normalized destination return the original POST snapshot, without another purchase. GET the operation to observe progress. Unknown means provider outcome is uncertain; it does not authorize retry, refund or positive reconciliation.",
+        "description": "Requires lookup:request API key scope, or owner/admin/developer customer session. A live owner session additionally requires activated two-factor authentication. Cookie mode uses the same role checks and CSRF header. Live requests require eligible workspace configuration and reserve the immutable price against available wallet funds and spend cap. Sandbox uses simulated data with no network, porting or validity claim. Saved evidence can complete synchronously with its original check date and freshness flag. Idempotency is workspace/environment scoped: identical key and normalized destination return the original POST snapshot, without another purchase. GET the operation to observe progress. An unknown result may keep funds held for review. Never retry it automatically with a new idempotency key. Useful partial results can have nullable evidence.",
         "security": [
           {
             "Session": []
@@ -12188,7 +12274,9 @@
                   "source": "hlr",
                   "price": "1.000000",
                   "currency": "KES",
-                  "checked_at": "2026-09-13T10:00:00Z"
+                  "checked_at": "2026-09-13T10:00:00Z",
+                  "cached": true,
+                  "fresh": false
                 }
               }
             }
@@ -12210,7 +12298,9 @@
                   "source": null,
                   "price": "1.000000",
                   "currency": "KES",
-                  "checked_at": null
+                  "checked_at": null,
+                  "cached": false,
+                  "fresh": false
                 }
               }
             }
@@ -12626,6 +12716,77 @@
           }
         }
       },
+      "LookupQuote": {
+        "type": "object",
+        "required": [
+          "to",
+          "country",
+          "price",
+          "currency",
+          "cached",
+          "fresh",
+          "checked_at",
+          "free_repeat_until",
+          "available"
+        ],
+        "properties": {
+          "to": {
+            "type": "string",
+            "description": "Normalized E.164 destination."
+          },
+          "country": {
+            "type": "string",
+            "pattern": "^[A-Z]{2}$"
+          },
+          "price": {
+            "type": "string",
+            "pattern": "^[0-9]+(\\.[0-9]+)?$",
+            "description": "Effective workspace price in the workspace billing currency."
+          },
+          "currency": {
+            "type": "string",
+            "pattern": "^[A-Z]{3}$"
+          },
+          "cached": {
+            "type": "boolean",
+            "description": "A saved result is available."
+          },
+          "fresh": {
+            "type": "boolean",
+            "description": "Available saved evidence is within its freshness window."
+          },
+          "checked_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "free_repeat_until": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Future deadline for a free same-workspace repeat",
+            "or null when no active entitlement exists. This does not update checked_at or freshness.": null
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "workspace_not_live",
+              "lookup_price_unavailable",
+              "lookup_unavailable",
+              "lookup_pending_review"
+            ],
+            "description": "Neutral reason that a quote is unavailable. No supplier details are included."
+          },
+          "available": {
+            "type": "boolean",
+            "description": "Whether a check can be requested now."
+          }
+        }
+      },
       "LookupOperation": {
         "type": "object",
         "required": [
@@ -12635,10 +12796,11 @@
           "carrier",
           "ported",
           "valid",
-          "source",
           "price",
           "currency",
-          "checked_at"
+          "checked_at",
+          "cached",
+          "fresh"
         ],
         "properties": {
           "id": {
@@ -12680,6 +12842,7 @@
             "description": "Null means no authoritative validity result, including sandbox mock."
           },
           "source": {
+            "description": "Optional legacy classification.",
             "type": [
               "string",
               "null"
@@ -12706,6 +12869,14 @@
               "null"
             ],
             "format": "date-time"
+          },
+          "cached": {
+            "type": "boolean",
+            "description": "Saved evidence was reused without another external check."
+          },
+          "fresh": {
+            "type": "boolean",
+            "description": "Whether evidence is within its freshness window. Older evidence is historical as of checked_at."
           }
         }
       },

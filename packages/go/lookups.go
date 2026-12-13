@@ -10,6 +10,12 @@ type Lookups struct {
 	http *transport
 }
 
+// Quote reads the effective workspace price and saved evidence status for to.
+func (r *Lookups) Quote(ctx context.Context, to string) (*LookupQuote, error) {
+	q := newQuery().str("to", to).values()
+	return call[LookupQuote](ctx, r.http, request{method: http.MethodGet, path: "/v1/lookup/quote", query: q})
+}
+
 // Create runs a lookup (POST /v1/lookup). The result is completed (200) or
 // still pending (202); poll Get for pending lookups.
 func (r *Lookups) Create(ctx context.Context, params CreateLookupParams, opts ...CallOption) (*Lookup, error) {

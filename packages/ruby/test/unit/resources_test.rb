@@ -8,6 +8,23 @@ require "time"
 class ResourcesTest < Minitest::Test
   include ClientHelpers
 
+  def test_lookup_quote_preserves_nullable_evidence_and_freshness
+    to = "+254700000001"
+    quote = { to: to, country: "KE", price: "4.000000", currency: "KES",
+              cached: true, fresh: false, checked_at: nil, available: true }
+    lookup = { id: "lookup", carrier: nil, ported: nil, valid: nil, checked_at: nil,
+               source: "hlr", cached: true, fresh: false }
+    @http.enqueue(body: quote).enqueue(body: lookup).enqueue(body: { id: "legacy" })
+
+    assert_equal quote, @client.lookups.quote(to: to)
+    assert_equal :get, @http.last.method
+    assert_equal "/v1/lookup/quote", @http.last.path
+    assert_equal "to=%2B254700000001", @http.last.query
+    refute @http.last.headers.key?("Idempotency-Key")
+    assert_equal lookup, @client.lookups.get("lookup")
+    assert_equal({ id: "legacy" }, @client.lookups.get("legacy"))
+  end
+
   # 4. Body mapping
   def test_send_body_mapping
     @http.enqueue(status: 201, body: sample_msg)

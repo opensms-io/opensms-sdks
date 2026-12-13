@@ -200,15 +200,30 @@ contain `{{code}}` (default `Your OpenSMS verification code is {{code}}`),
 `200 {"valid":false}` and burns an attempt (max 5), so verify is never retried.
 In sandbox the code can be read back from `sandbox.listMessages()` text.
 
-## lookups (2)
+## lookups (3)
 
 Lookup: `id`, `state` `queued|submitting|unknown|completed|failed`, `country`,
 `carrier` string|null, `ported` bool|null, `valid` bool|null, `source`
-string|null (`prefix|hlr|mock`), `price` decimal string, `currency`,
-`checked_at` datetime|null.
+string|null (`prefix|hlr|mock`, legacy), `price` decimal string, `currency`,
+`checked_at` datetime|null, `cached` bool, `fresh` bool.
+
+LookupQuote: `to`, `country`, `price` decimal string, `currency`, `cached` bool,
+`fresh` bool, `checked_at` datetime|null, `available` bool.
+
+Run preflight with `quote({to})` before requesting a live lookup. The quote reports
+the effective workspace price and whether saved evidence is available. A quote
+does not reserve funds. Saved results may still carry the quoted fee.
+
+On a lookup, `cached` indicates saved evidence was reused. `fresh` reports whether
+evidence is within its freshness window. `checked_at` timestamps the evidence.
+Historical evidence gives no guarantee about current number status. A partial
+result can leave carrier, portability, validity, or the evidence timestamp null.
+Read an `unknown` operation by ID to check its status. Never retry it automatically
+with a new idempotency key.
 
 | Method | HTTP | Scope | Idem | Retry | Live |
 | --- | --- | --- | --- | --- | --- |
+| `quote({to})` | `GET /v1/lookup/quote?to=...` -> 200 LookupQuote | lookup:read | - | yes | 200, 400, 403, 422, 503 |
 | `create({to})` | `POST /v1/lookup` -> 200 (completed) or 202 (pending) Lookup | lookup:request | req (<=200) | yes | 200, 400, 403 |
 | `get(id)` | `GET /v1/lookup/{id}` -> 200 Lookup | lookup:read | - | yes | 200, 404 (`not_found`) |
 
@@ -462,10 +477,11 @@ Country: `iso2`, `name`, `dial_code`, `currency`, `status`,
 
 ## Totals
 
-18 resources, 83 methods: messages 5, batches 6, otp 2, lookups 2, contacts 5,
+18 resources, 84 methods: messages 5, batches 6, otp 2, lookups 3, contacts 5,
 contactGroups 6, templates 5, webhooks 8, inbound 2, numbers 8, senderIds 13,
 suppressions 4, compliance 3, wallet 3, pricing 1, analytics 5, sandbox 1,
-countries 4. Every one was called live; methods whose only observed status is
+countries 4. Offline transport tests cover lookup quotes. The previous live run
+covered the other methods. Methods whose only observed status is
 4xx are live-only (numbers writes, inbound reply, top-ups) or need uploaded
 documents (sender ID create and amend).
 

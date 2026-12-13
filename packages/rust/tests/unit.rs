@@ -644,3 +644,48 @@ async fn decimal_strings_and_unknown_fields() {
     assert_eq!(m.price.as_deref(), Some("0.000000"));
     assert_eq!(m.status, None);
 }
+
+#[tokio::test]
+async fn lookup_quote_preserves_nullable_evidence_and_freshness() {
+    let to = "+254700000001";
+    let (c, t, _) = setup(vec![
+        resp(
+            200,
+            json!({"to": to, "country": "KE", "price": "4.000000", "currency": "KES",
+                   "cached": true, "fresh": false, "checked_at": null, "available": true}),
+        ),
+        resp(
+            200,
+            json!({"id": "lookup", "carrier": null, "ported": null, "valid": null,
+                   "checked_at": null, "source": "hlr", "cached": true, "fresh": false}),
+        ),
+        resp(200, json!({"id": "legacy"})),
+    ]);
+    let lookups = c.lookups();
+    let quote = lookups.quote(to).await.unwrap();
+    assert_eq!(quote.to, to);
+    assert_eq!(quote.country, "KE");
+    assert_eq!(quote.price, "4.000000");
+    assert_eq!(quote.currency, "KES");
+    assert!(quote.cached);
+    assert!(!quote.fresh);
+    assert!(quote.available);
+    assert_eq!(quote.checked_at, None);
+    let requests = t.requests();
+    let request = &requests[0];
+    assert_eq!(request.method, "GET");
+    assert_eq!(request.url, "http://host/v1/lookup/quote?to=%2B254700000001");
+    assert!(request.header("idempotency-key").is_none());
+
+    let lookup = lookups.get("lookup").await.unwrap();
+    assert_eq!(lookup.carrier, None);
+    assert_eq!(lookup.ported, None);
+    assert_eq!(lookup.valid, None);
+    assert_eq!(lookup.checked_at, None);
+    assert_eq!(lookup.source.as_deref(), Some("hlr"));
+    assert_eq!(lookup.cached, Some(true));
+    assert_eq!(lookup.fresh, Some(false));
+    let legacy = lookups.get("legacy").await.unwrap();
+    assert_eq!(legacy.cached, None);
+    assert_eq!(legacy.fresh, None);
+}

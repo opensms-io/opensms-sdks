@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Opensms\Resources;
 
 use Opensms\Models;
-use Opensms\Page;
 use Opensms\Transport;
 
 /**
@@ -17,6 +16,19 @@ final class Lookups
     /** @internal */
     public function __construct(private readonly Transport $transport)
     {
+    }
+
+    /**
+     * Read the effective workspace price and saved evidence status.
+     *
+     * @param array{to: string} $params
+     * @return array{to: string, country: string, price: string, currency: string, cached: bool, fresh: bool, checked_at: ?string, available: bool}
+     */
+    public function quote(array $params): array
+    {
+        $query = Models::map($params, Models::LOOKUP_CREATE, ['to']);
+
+        return Models::object($this->transport->request('GET', '/v1/lookup/quote', $query));
     }
 
     /**

@@ -14,6 +14,38 @@ namespace Opensms.Tests
     {
         private static SendMessageParams Minimal => new SendMessageParams { To = "+254700000012", Text = "hi" };
 
+        [Fact]
+        public async Task LookupQuotePreservesNullableEvidenceAndFreshness()
+        {
+            const string to = "+254700000001";
+            var (c, h, _) = Fx.Client(m => m
+                .Then(HttpStatusCode.OK, """{"to":"+254700000001","country":"KE","price":"4.000000","currency":"KES","cached":true,"fresh":false,"checked_at":null,"available":true}""")
+                .Then(HttpStatusCode.OK, """{"id":"lookup","carrier":null,"ported":null,"valid":null,"checked_at":null,"source":"hlr","cached":true,"fresh":false}""")
+                .Then(HttpStatusCode.OK, """{"id":"legacy"}"""));
+
+            var quote = await c.Lookups.QuoteAsync(to);
+            Assert.Equal((to, "KE", "4.000000", "KES"), (quote.To, quote.Country, quote.Price, quote.Currency));
+            Assert.True(quote.Cached);
+            Assert.False(quote.Fresh);
+            Assert.True(quote.Available);
+            Assert.Null(quote.CheckedAt);
+            Assert.Equal(HttpMethod.Get, h.Requests[0].Method);
+            Assert.Equal("/v1/lookup/quote?to=%2B254700000001", h.Requests[0].Uri.PathAndQuery);
+            Assert.Null(h.Requests[0].Header("Idempotency-Key"));
+
+            var lookup = await c.Lookups.GetAsync("lookup");
+            Assert.Null(lookup.Carrier);
+            Assert.Null(lookup.Ported);
+            Assert.Null(lookup.Valid);
+            Assert.Null(lookup.CheckedAt);
+            Assert.Equal("hlr", lookup.Source);
+            Assert.True(lookup.Cached);
+            Assert.False(lookup.Fresh);
+            var legacy = await c.Lookups.GetAsync("legacy");
+            Assert.Null(legacy.Cached);
+            Assert.Null(legacy.Fresh);
+        }
+
         // 1. Header injection
         [Fact]
         public async Task T01_headers_are_injected_and_workspace_headers_never_sent()

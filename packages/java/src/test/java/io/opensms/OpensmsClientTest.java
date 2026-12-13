@@ -37,6 +37,47 @@ class OpensmsClientTest {
         return M.readTree(s);
     }
 
+    @Test
+    void lookupQuotePreservesNullableEvidenceAndFreshness() {
+        String to = "+254700000001";
+        MockTransport mt = new MockTransport()
+                .reply(200, """
+                    {"to":"+254700000001","country":"KE","price":"4.000000","currency":"KES",
+                     "cached":true,"fresh":false,"checked_at":null,"available":true}
+                    """)
+                .reply(200, """
+                    {"id":"lookup","carrier":null,"ported":null,"valid":null,"checked_at":null,
+                     "source":"hlr","cached":true,"fresh":false}
+                    """)
+                .reply(200, """
+                    {"id":"legacy"}
+                    """);
+        Lookups lookups = mt.client().lookups();
+        var quote = lookups.quote(to);
+        assertEquals(List.of(to, "KE", "4.000000", "KES"),
+                List.of(quote.to, quote.country, quote.price, quote.currency));
+        assertTrue(quote.cached);
+        assertFalse(quote.fresh);
+        assertTrue(quote.available);
+        assertNull(quote.checkedAt);
+        assertEquals("GET", mt.last().method());
+        assertEquals("/v1/lookup/quote", mt.last().uri().getRawPath());
+        assertEquals("to=%2B254700000001", mt.last().uri().getRawQuery());
+        assertNull(mt.last().header("Idempotency-Key"));
+
+        var lookup = lookups.get("lookup");
+        assertNull(lookup.carrier);
+        assertNull(lookup.ported);
+        assertNull(lookup.valid);
+        assertNull(lookup.checkedAt);
+        assertEquals("hlr", lookup.source);
+        assertEquals(Boolean.TRUE, lookup.cached);
+        assertEquals(Boolean.FALSE, lookup.fresh);
+        var legacy = lookups.get("legacy");
+        assertNull(legacy.cached);
+        assertNull(legacy.fresh);
+    }
+
     // 1
     @Test
     void headerInjection() {

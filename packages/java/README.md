@@ -75,6 +75,16 @@ if (Boolean.TRUE.equals(r.valid)) { /* signed in */ }
 ### lookups
 
 ```java
+var quote = opensms.lookups().quote("+254712345678");
+```
+
+Call the quote with a key that has `lookup:read` before requesting a live check. Use its `available` flag and effective workspace price and currency to decide whether to proceed. The quote is read-only. Saved results may still carry the quoted fee.
+
+On a quote, `cached` indicates saved evidence is available. On a lookup, it indicates saved evidence was reused. `fresh` reports whether the evidence is within its freshness window. The evidence timestamp on the wire, `checked_at`, records when the evidence was obtained. Historical evidence gives no guarantee about current number status. Carrier, portability, validity, and the timestamp can be null.
+
+Read an `unknown` operation by ID to check its status. Never retry it automatically with a new idempotency key.
+
+```java
 Lookup l = opensms.lookups().create("+254712345678");
 ```
 

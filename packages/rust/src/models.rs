@@ -452,6 +452,31 @@ pub struct Lookup {
     pub currency: Option<String>,
     /// When it was checked.
     pub checked_at: Option<String>,
+    /// Whether saved evidence was reused.
+    pub cached: Option<bool>,
+    /// Whether evidence is within its freshness window.
+    pub fresh: Option<bool>,
+}
+
+/// The effective workspace price and saved evidence status.
+#[derive(Debug, Clone, Deserialize)]
+pub struct LookupQuote {
+    /// Normalized destination in E.164.
+    pub to: String,
+    /// ISO2 country.
+    pub country: String,
+    /// Effective price, as a decimal string.
+    pub price: String,
+    /// Workspace billing currency.
+    pub currency: String,
+    /// Whether saved evidence is available.
+    pub cached: bool,
+    /// Whether saved evidence is within its freshness window.
+    pub fresh: bool,
+    /// Evidence timestamp, when available.
+    pub checked_at: Option<String>,
+    /// Whether a check can be requested now.
+    pub available: bool,
 }
 
 /// Body of `lookups.create`.

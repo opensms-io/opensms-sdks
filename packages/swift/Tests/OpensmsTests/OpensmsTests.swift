@@ -43,6 +43,40 @@ final class OpensmsTests: XCTestCase {
         }
     }
 
+    func testLookupQuotePreservesNullableEvidenceAndFreshness() async throws {
+        MockURLProtocol.enqueue(
+            StubResponse(json: #"{"to":"+254700000001","country":"KE","price":"4.000000","currency":"KES","cached":true,"fresh":false,"checked_at":null,"available":true}"#),
+            StubResponse(json: #"{"id":"lookup","carrier":null,"ported":null,"valid":null,"checked_at":null,"source":"hlr","cached":true,"fresh":false}"#),
+            StubResponse(json: #"{"id":"legacy"}"#)
+        )
+        let c = try client()
+        let quote = try await c.lookups.quote(to: "+254700000001")
+        XCTAssertEqual(quote.to, "+254700000001")
+        XCTAssertEqual(quote.country, "KE")
+        XCTAssertEqual(quote.price, "4.000000")
+        XCTAssertEqual(quote.currency, "KES")
+        XCTAssertTrue(quote.cached)
+        XCTAssertFalse(quote.fresh)
+        XCTAssertTrue(quote.available)
+        XCTAssertNil(quote.checkedAt)
+        let request = try XCTUnwrap(MockURLProtocol.capturedRequests().first)
+        XCTAssertEqual(request.method, "GET")
+        XCTAssertEqual(request.url.absoluteString, "https://opensms.io/v1/lookup/quote?to=%2B254700000001")
+        XCTAssertNil(request.header("Idempotency-Key"))
+
+        let lookup = try await c.lookups.get("lookup")
+        XCTAssertNil(lookup.carrier)
+        XCTAssertNil(lookup.ported)
+        XCTAssertNil(lookup.valid)
+        XCTAssertNil(lookup.checkedAt)
+        XCTAssertEqual(lookup.source, "hlr")
+        XCTAssertEqual(lookup.cached, true)
+        XCTAssertEqual(lookup.fresh, false)
+        let legacy = try await c.lookups.get("legacy")
+        XCTAssertNil(legacy.cached)
+        XCTAssertNil(legacy.fresh)
+    }
+
     // 1. Header injection
     func testHeaderInjection() async throws {
         MockURLProtocol.enqueue(StubResponse(status: 201, json: Self.messageJSON), StubResponse(json: #"{"items":[],"next_cursor":null}"#))

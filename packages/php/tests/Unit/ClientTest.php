@@ -58,6 +58,28 @@ final class ClientTest extends TestCase
         $this->fail('expected OpensmsException');
     }
 
+    public function testLookupQuotePreservesNullableEvidenceAndFreshness(): void
+    {
+        $to = '+254700000001';
+        $quote = ['to' => $to, 'country' => 'KE', 'price' => '4.000000', 'currency' => 'KES',
+            'cached' => true, 'fresh' => false, 'checked_at' => null, 'available' => true];
+        $lookup = ['id' => 'lookup', 'carrier' => null, 'ported' => null, 'valid' => null,
+            'checked_at' => null, 'source' => 'hlr', 'cached' => true, 'fresh' => false];
+        $c = $this->client([
+            MockHandler::json(200, $quote),
+            MockHandler::json(200, $lookup),
+            MockHandler::json(200, ['id' => 'legacy']),
+        ]);
+
+        $this->assertSame($quote, $c->lookups->quote(['to' => $to]));
+        $request = $this->mock->requests[0];
+        $this->assertSame('GET', $request['method']);
+        $this->assertSame('http://mock.test/v1/lookup/quote?to=%2B254700000001', $request['url']);
+        $this->assertArrayNotHasKey('Idempotency-Key', $request['headers']);
+        $this->assertSame($lookup, $c->lookups->get('lookup'));
+        $this->assertSame(['id' => 'legacy'], $c->lookups->get('legacy'));
+    }
+
     // 1. Header injection
     public function testHeaderInjection(): void
     {

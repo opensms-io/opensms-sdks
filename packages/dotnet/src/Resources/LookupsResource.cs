@@ -12,6 +12,13 @@ namespace Opensms
 
         internal LookupsResource(ApiTransport transport) => _t = transport;
 
+        /// <summary>Read the effective workspace price and saved evidence status.</summary>
+        public Task<LookupQuote> QuoteAsync(string to, CancellationToken ct = default)
+            => _t.SendAsync<LookupQuote>(new ApiRequest(HttpMethod.Get, "/v1/lookup/quote")
+            {
+                Query = Wire.Query().Add("to", to).ToString(),
+            }, ct);
+
         /// <summary>Start a lookup (<c>POST /v1/lookup</c>). Returns a completed lookup (200) or a pending one (202).</summary>
         public Task<Lookup> CreateAsync(CreateLookupParams parameters, RequestOptions? options = null, CancellationToken ct = default)
             => _t.SendAsync<Lookup>(new ApiRequest(HttpMethod.Post, "/v1/lookup")

@@ -299,9 +299,28 @@ public struct Lookup: Decodable {
     public let price: String?
     public let currency: String?
     public let checkedAt: Date?
+    public let cached: Bool?
+    public let fresh: Bool?
 
     enum CodingKeys: String, CodingKey {
-        case id, state, country, carrier, ported, valid, source, price, currency
+        case id, state, country, carrier, ported, valid, source, price, currency, cached, fresh
+        case checkedAt = "checked_at"
+    }
+}
+
+/// The effective workspace price and saved evidence status.
+public struct LookupQuote: Decodable {
+    public let to: String
+    public let country: String
+    public let price: String
+    public let currency: String
+    public let cached: Bool
+    public let fresh: Bool
+    public let checkedAt: Date?
+    public let available: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case to, country, price, currency, cached, fresh, available
         case checkedAt = "checked_at"
     }
 }

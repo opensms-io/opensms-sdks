@@ -269,3 +269,9 @@ zero-delay sleeper that records requested delays.
 20. **Decimal strings**: a Message with `"price":"0.000000"` decodes with
     `price` still the string `"0.000000"`; unknown response fields are
     ignored.
+21. **Lookup quotes and evidence**: a GET quote percent-encodes the destination
+    and sends no idempotency key. Preserve the quoted decimal price, currency,
+    availability, cache and freshness flags, and nullable evidence timestamp.
+    A lookup preserves null carrier, porting, validity, and evidence timestamp,
+    along with explicit cache and freshness flags and the optional legacy
+    source. An older response without freshness flags leaves them absent.

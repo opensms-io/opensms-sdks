@@ -111,6 +111,20 @@ println!("valid={:?}", result.valid);   // verify is never retried
 
 ```rust,no_run
 # async fn demo(client: &opensms::Client) -> Result<(), opensms::OpensmsError> {
+let quote = client.lookups().quote("+254712345678").await?;
+println!("{} {} (available: {})", quote.price, quote.currency, quote.available);
+# Ok(())
+# }
+```
+
+Call the quote with a key that has `lookup:read` before requesting a live check. Use its `available` flag and effective workspace price and currency to decide whether to proceed. The quote is read-only. Saved results may still carry the quoted fee.
+
+On a quote, `cached` indicates saved evidence is available. On a lookup, it indicates saved evidence was reused. `fresh` reports whether the evidence is within its freshness window. The evidence timestamp on the wire, `checked_at`, records when the evidence was obtained. Historical evidence gives no guarantee about current number status. Carrier, portability, validity, and the timestamp can be null.
+
+Read an `unknown` operation by ID to check its status. Never retry it automatically with a new idempotency key.
+
+```rust,no_run
+# async fn demo(client: &opensms::Client) -> Result<(), opensms::OpensmsError> {
 use opensms::CreateLookup;
 
 let lookup = client.lookups().create(&CreateLookup { to: "+254712345678".into() }).await?;

@@ -18,4 +18,6 @@ public final class Lookup {
     public String price;
     public String currency;
     public OffsetDateTime checkedAt;
+    public Boolean cached;
+    public Boolean fresh;
 }

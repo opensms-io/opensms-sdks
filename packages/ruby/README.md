@@ -78,6 +78,16 @@ res[:attempts_left]  # a wrong code burns an attempt, so verify is never auto-re
 ### lookups
 
 ```ruby
+quote = client.lookups.quote(to: "+254712345678")
+```
+
+Call the quote with a key that has `lookup:read` before requesting a live check. Use its `available` flag and effective workspace price and currency to decide whether to proceed. The quote is read-only. Saved results may still carry the quoted fee.
+
+On a quote, `cached` indicates saved evidence is available. On a lookup, it indicates saved evidence was reused. `fresh` reports whether the evidence is within its freshness window. The evidence timestamp on the wire, `checked_at`, records when the evidence was obtained. Historical evidence gives no guarantee about current number status. Carrier, portability, validity, and the timestamp can be null.
+
+Read an `unknown` operation by ID to check its status. Never retry it automatically with a new idempotency key.
+
+```ruby
 lookup = client.lookups.create(to: "+254712345678")
 client.lookups.get(lookup[:id])
 ```

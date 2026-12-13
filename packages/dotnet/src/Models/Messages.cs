@@ -151,6 +151,21 @@ namespace Opensms
         [JsonPropertyName("price")] public string? Price { get; set; }
         [JsonPropertyName("currency")] public string? Currency { get; set; }
         [JsonPropertyName("checked_at")] public DateTimeOffset? CheckedAt { get; set; }
+        [JsonPropertyName("cached")] public bool? Cached { get; set; }
+        [JsonPropertyName("fresh")] public bool? Fresh { get; set; }
+    }
+
+    /// <summary>The effective workspace price and saved evidence status.</summary>
+    public sealed class LookupQuote
+    {
+        [JsonPropertyName("to")] public required string To { get; set; }
+        [JsonPropertyName("country")] public required string Country { get; set; }
+        [JsonPropertyName("price")] public required string Price { get; set; }
+        [JsonPropertyName("currency")] public required string Currency { get; set; }
+        [JsonPropertyName("cached")] public required bool Cached { get; set; }
+        [JsonPropertyName("fresh")] public required bool Fresh { get; set; }
+        [JsonPropertyName("checked_at")] public DateTimeOffset? CheckedAt { get; set; }
+        [JsonPropertyName("available")] public required bool Available { get; set; }
     }
 
     /// <summary>Parameters for <see cref="LookupsResource.CreateAsync"/>.</summary>
