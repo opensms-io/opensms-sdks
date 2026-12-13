@@ -15,6 +15,95 @@ namespace Opensms.Tests
         private static SendMessageParams Minimal => new SendMessageParams { To = "+254700000012", Text = "hi" };
 
         [Fact]
+        public async Task MessageQuoteIsReadOnlyAndPreservesInsufficientFunds()
+        {
+            const string to = "+254700000001";
+            var (c, h, _) = Fx.Client(m => m
+                .Then(HttpStatusCode.OK, """{"encoding":"gsm7","parts":1,"currency":"KES","price_per_part":"0.000000","total_amount":"0.000000","available_balance":"1.000000","reserved_balance":"0.500000","sufficient_funds":true,"environment":"sandbox"}""")
+                .Then(HttpStatusCode.OK, """{"encoding":"ucs2","parts":2,"currency":"KES","price_per_part":"1.250000","total_amount":"2.500000","available_balance":"1.000000","reserved_balance":"9.000000","sufficient_funds":false,"environment":"live"}"""));
+            var zero = await c.Messages.QuoteAsync(new QuoteMessageParams { To = to, Text = "Estimate" });
+            Assert.Equal(("gsm7", 1, "KES", "0.000000", "0.000000", "1.000000", "0.500000", true, "sandbox"),
+                (zero.Encoding, zero.Parts, zero.Currency, zero.PricePerPart, zero.TotalAmount, zero.AvailableBalance, zero.ReservedBalance, zero.SufficientFunds, zero.Environment));
+            var live = await c.Messages.QuoteAsync(new QuoteMessageParams { To = to, Text = "Estimate",
+                SenderId = "OPENSMS", TrafficType = "transactional", ScheduledAt = new DateTimeOffset(2030, 1, 1, 12, 0, 0, TimeSpan.FromHours(3)) });
+            Assert.Equal(("ucs2", 2, "KES", "1.250000", "2.500000", "1.000000", "9.000000", false, "live"),
+                (live.Encoding, live.Parts, live.Currency, live.PricePerPart, live.TotalAmount, live.AvailableBalance, live.ReservedBalance, live.SufficientFunds, live.Environment));
+            Assert.Equal(2, h.Requests.Count);
+            foreach (var request in h.Requests)
+            {
+                Assert.Equal(HttpMethod.Post, request.Method);
+                Assert.Equal("/v1/messages/quote", request.Uri.AbsolutePath);
+                Assert.Null(request.Header("Idempotency-Key"));
+            }
+            using var simple = JsonDocument.Parse(h.Requests[0].Body);
+            Assert.Equal(new[] { "to", "text" }, simple.RootElement.EnumerateObject().Select(x => x.Name));
+            using var full = JsonDocument.Parse(h.Requests[1].Body);
+            Assert.Equal(to, full.RootElement.GetProperty("to").GetString());
+            Assert.Equal("Estimate", full.RootElement.GetProperty("text").GetString());
+            Assert.Equal("OPENSMS", full.RootElement.GetProperty("sender_id").GetString());
+            Assert.Equal("transactional", full.RootElement.GetProperty("traffic_type").GetString());
+            Assert.Equal("2030-01-01T09:00:00Z", full.RootElement.GetProperty("scheduled_at").GetString());
+            Assert.Equal(5, full.RootElement.EnumerateObject().Count());
+        }
+
+        [Fact]
+        public async Task CustomerRouteMetadataPreservesLabelsAndNulls()
+        {
+            var (c, _, _) = Fx.Client(m => m
+                .Then(HttpStatusCode.OK, """[{"id":1,"route_id":"opensms","route_name":"KE / All carriers","route_scope":"domestic","route_scope_source":"dispatch_snapshot","route_class":"standard","route_class_source":"historical_route"},{"id":2,"route_id":"opensms","route_name":"KE / Safaricom","route_scope":null,"route_scope_source":"unknown","route_class":null,"route_class_source":null},{"id":3,"route_id":"opensms","route_name":"KE / All carriers"}]""")
+                .Then(HttpStatusCode.OK, """{"id":"message","route_scope":"global","route_scope_source":"dispatch_snapshot","route_class":"premium_global","route_class_source":"dispatch_snapshot"}"""));
+            var attempts = await c.Messages.AttemptsAsync("message");
+            Assert.Equal(3, attempts.Count);
+            Assert.Equal(("opensms", "KE / All carriers"), (attempts[0].RouteId, attempts[0].RouteName));
+            Assert.Equal(("domestic", "dispatch_snapshot", "standard", "historical_route"),
+                (attempts[0].RouteScope, attempts[0].RouteScopeSource, attempts[0].RouteClass, attempts[0].RouteClassSource));
+            Assert.Equal(("opensms", "KE / Safaricom"), (attempts[1].RouteId, attempts[1].RouteName));
+            Assert.Null(attempts[1].RouteScope);
+            Assert.Equal("unknown", attempts[1].RouteScopeSource);
+            Assert.Null(attempts[1].RouteClass);
+            Assert.Null(attempts[1].RouteClassSource);
+            foreach (var attempt in attempts)
+            {
+                Assert.Null(attempt.Provider);
+                Assert.Null(attempt.ProviderMessageId);
+            }
+            Assert.Null(attempts[2].RouteScope);
+            Assert.Null(attempts[2].RouteScopeSource);
+            Assert.Null(attempts[2].RouteClass);
+            Assert.Null(attempts[2].RouteClassSource);
+            var message = await c.Messages.GetAsync("message");
+            Assert.Equal(("global", "dispatch_snapshot", "premium_global", "dispatch_snapshot"),
+                (message.RouteScope, message.RouteScopeSource, message.RouteClass, message.RouteClassSource));
+        }
+
+        [Fact]
+        public async Task LegacyRegistrationCarriesTheSameMarketQuoteAndEvidence()
+        {
+            var (c, h, _) = Fx.Client(m => m
+                .Then(HttpStatusCode.OK, """{"quote_id":"sq_current","totals":[{"currency":"KES","amount":"5.000000"}]}""")
+                .Then(HttpStatusCode.Created, """{"id":"legacy-sender"}"""));
+            var countries = new[] { "KE" };
+            var quote = await c.SenderIds.QuoteAsync(new SenderIdQuoteParams { Countries = countries });
+            Assert.Equal("5.000000", Assert.Single(quote.Totals!).Amount);
+            // Uploaded certificate, signatory ID and authorization evidence.
+            var documents = new[] { "00000000-0000-4000-8000-000000000001", "00000000-0000-4000-8000-000000000002",
+                "00000000-0000-4000-8000-000000000003" };
+            await c.SenderIds.CreateAsync(new CreateSenderIdParams
+            {
+                Value = "ACME", Kind = "alphanumeric", Countries = countries, Documents = documents, QuoteId = quote.QuoteId
+            });
+            Assert.Equal(2, h.Requests.Count);
+            Assert.Equal(HttpMethod.Get, h.Requests[0].Method);
+            Assert.Equal("/v1/sender-ids/quote?countries=KE", h.Requests[0].Uri.PathAndQuery);
+            Assert.Equal(HttpMethod.Post, h.Requests[1].Method);
+            Assert.Equal("/v1/sender-ids", h.Requests[1].Uri.AbsolutePath);
+            using var request = JsonDocument.Parse(h.Requests[1].Body);
+            Assert.Equal("sq_current", request.RootElement.GetProperty("quote_id").GetString());
+            Assert.Equal(countries, request.RootElement.GetProperty("countries").EnumerateArray().Select(v => v.GetString()));
+            Assert.Equal(documents, request.RootElement.GetProperty("documents").EnumerateArray().Select(v => v.GetString()));
+        }
+
+        [Fact]
         public async Task LookupQuotePreservesNullableEvidenceAndFreshness()
         {
             const string to = "+254700000001";

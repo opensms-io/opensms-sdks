@@ -38,6 +38,10 @@ namespace Opensms
         [JsonPropertyName("carrier_name")] public string? CarrierName { get; set; }
         /// <summary><c>prefix|hlr|unknown</c>.</summary>
         [JsonPropertyName("destination_source")] public string? DestinationSource { get; set; }
+        [JsonPropertyName("route_scope")] public string? RouteScope { get; set; }
+        [JsonPropertyName("route_scope_source")] public string? RouteScopeSource { get; set; }
+        [JsonPropertyName("route_class")] public string? RouteClass { get; set; }
+        [JsonPropertyName("route_class_source")] public string? RouteClassSource { get; set; }
         /// <summary>Billing lines (present on get and list, absent on send).</summary>
         [JsonPropertyName("billing")] public List<JsonElement>? Billing { get; set; }
     }
@@ -56,6 +60,30 @@ namespace Opensms
         [JsonPropertyName("metadata")] public IDictionary<string, object?>? Metadata { get; set; }
     }
 
+    /// <summary>Parameters for <see cref="MessagesResource.QuoteAsync"/>.</summary>
+    public sealed class QuoteMessageParams
+    {
+        [JsonPropertyName("to")] public required string To { get; set; }
+        [JsonPropertyName("text")] public required string Text { get; set; }
+        [JsonPropertyName("sender_id")] public string? SenderId { get; set; }
+        [JsonPropertyName("traffic_type")] public string? TrafficType { get; set; }
+        [JsonPropertyName("scheduled_at")] public DateTimeInput? ScheduledAt { get; set; }
+    }
+
+    /// <summary>A read-only estimate of the current SMS charge.</summary>
+    public sealed class MessageQuote
+    {
+        [JsonPropertyName("encoding")] public required string Encoding { get; set; }
+        [JsonPropertyName("parts")] public required int Parts { get; set; }
+        [JsonPropertyName("currency")] public required string Currency { get; set; }
+        [JsonPropertyName("price_per_part")] public required string PricePerPart { get; set; }
+        [JsonPropertyName("total_amount")] public required string TotalAmount { get; set; }
+        [JsonPropertyName("available_balance")] public required string AvailableBalance { get; set; }
+        [JsonPropertyName("reserved_balance")] public required string ReservedBalance { get; set; }
+        [JsonPropertyName("sufficient_funds")] public required bool SufficientFunds { get; set; }
+        [JsonPropertyName("environment")] public required string Environment { get; set; }
+    }
+
     /// <summary>Filters for <see cref="MessagesResource.ListAsync"/>.</summary>
     public sealed class MessageListParams : ListParams
     {
@@ -70,13 +98,17 @@ namespace Opensms
         public DateTimeInput? DateTo { get; set; }
     }
 
-    /// <summary>One provider submission attempt for a message.</summary>
+    /// <summary>One customer-visible submission attempt for a message.</summary>
     public sealed class Attempt
     {
         [JsonPropertyName("id")] public long Id { get; set; }
         [JsonPropertyName("sequence")] public int? Sequence { get; set; }
         [JsonPropertyName("route_id")] public string? RouteId { get; set; }
         [JsonPropertyName("route_name")] public string? RouteName { get; set; }
+        [JsonPropertyName("route_scope")] public string? RouteScope { get; set; }
+        [JsonPropertyName("route_scope_source")] public string? RouteScopeSource { get; set; }
+        [JsonPropertyName("route_class")] public string? RouteClass { get; set; }
+        [JsonPropertyName("route_class_source")] public string? RouteClassSource { get; set; }
         [JsonPropertyName("price")] public string? Price { get; set; }
         [JsonPropertyName("currency")] public string? Currency { get; set; }
         [JsonPropertyName("provider")] public string? Provider { get; set; }

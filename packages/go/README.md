@@ -53,12 +53,15 @@ Money, prices and balances decode as decimal strings, never floats. Timestamps d
 ### Messages
 
 ```go
+preview, err := client.Messages.Quote(ctx, opensms.QuoteMessageParams{To: "+254712345678", Text: "Your code is ready"})
 msg, err := client.Messages.Send(ctx, opensms.SendMessageParams{To: "+254712345678", Text: "Your code is ready"})
 page, err := client.Messages.List(ctx, opensms.ListMessagesParams{Limit: 50, Status: "delivered"})
 msg, err = client.Messages.Get(ctx, msg.ID)
 attempts, err := client.Messages.Attempts(ctx, msg.ID)
 msg, err = client.Messages.Cancel(ctx, msg.ID) // queued or scheduled only, never retried
 ```
+
+A price preview uses the same normal-route pricing as admission. It does not send a message or reserve funds. A live estimate can succeed while reporting insufficient funds. The available balance already excludes reservations.
 
 ### Batches
 
@@ -155,13 +158,34 @@ rule, err := client.Numbers.CreateRule(ctx, n.ID, opensms.NumberRuleParams{
 
 ### Sender IDs
 
+Use **Sender IDs** in the console to submit a business application for new registration in a workspace using business profiles. A custom sender requires a verified business name, company, trademark or equivalent business evidence. A verified personal identity can support workspace approval.
+
+On a deployment that still permits legacy API registration, first verify that the workspace has approved business evidence. Upload a current **certificate**, **signatory ID** and **authorization** document in the console, then pass those three uploaded IDs in the order shown below. Have the operator review the quoted fees and currencies explicitly. Use the same selected markets and quote ID in the submission. If the quote changes, fetch and review it again before submitting. Use this example only after confirming that the legacy API is available for the workspace.
+
+This example uses the standard `context` and `fmt` packages.
+
 ```go
-quote, err := client.SenderIDs.Quote(ctx, opensms.QuoteSenderIDParams{Countries: []string{"KE", "NG"}})
-s, err := client.SenderIDs.Create(ctx, opensms.CreateSenderIDParams{
-	Value: "ACME", Kind: "alphanumeric", Countries: []string{"KE"},
-	UseCase: "transactional", QuoteID: quote.QuoteID,
-}) // may charge fees (see Quote), never retried
+func registerLegacySender(ctx context.Context, client *opensms.Client,
+	certificateID, signatoryID, authorizationID string,
+	confirmFees func([]opensms.Money) bool,
+) (*opensms.SenderID, error) {
+	countries := []string{"KE"}
+	quote, err := client.SenderIDs.Quote(ctx, opensms.QuoteSenderIDParams{Countries: countries})
+	if err != nil {
+		return nil, err
+	}
+	if quote.QuoteID == "" || !confirmFees(quote.Totals) {
+		return nil, fmt.Errorf("sender registration fees were declined")
+	}
+	return client.SenderIDs.Create(ctx, opensms.CreateSenderIDParams{
+		Value: "ACME", Kind: "alphanumeric", Countries: countries,
+		UseCase: "transactional", SampleMessage: "Your order shipped.",
+		Documents: []string{certificateID, signatoryID, authorizationID}, QuoteID: quote.QuoteID,
+	})
+}
 ```
+
+For an eligible legacy amendment, review the current fee estimate for the amended markets and supply all three evidence IDs. The amendment request does not accept a quote ID.
 
 ### Suppressions
 

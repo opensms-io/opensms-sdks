@@ -200,7 +200,11 @@ final class ConformanceTest extends TestCase
         $attempts = $this->c()->messages->attempts(self::$messageId);
         $this->assertNotEmpty($attempts);
         $this->assertSame(1, $attempts[0]['sequence']);
-        $this->assertStringStartsWith('Mock provider (sandbox)', $attempts[0]['route_name']);
+        $this->assertSame('opensms', $attempts[0]['route_id']);
+        $this->assertMatchesRegularExpression('/^KE \/ \S.*$/', $attempts[0]['route_name']);
+        foreach (['provider', 'provider_id', 'provider_message_id', 'external_message_id'] as $privateField) {
+            $this->assertArrayNotHasKey($privateField, $attempts[0]);
+        }
         $this->assertSame('delivered', $attempts[0]['status']);
         $this->assertSame('0.000000', $attempts[0]['price']);
     }

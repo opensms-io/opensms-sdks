@@ -70,8 +70,9 @@ that `status` and exactly that `detail`; `code` is null unless stated.
    `messages.list({limit: 2})` yields at least 3 items without error (stop
    after 3).
 7. **Attempts**: `messages.attempts(M)` returns an array with at least one
-   item; the first has `sequence == 1`, `route_name` starting with
-   `"Mock provider (sandbox)"`, `status == "delivered"`, `price == "0.000000"`.
+   item. The first has `sequence == 1`, `route_id == "opensms"`, a current Kenya
+   country/carrier label such as `KE / All carriers` or `KE / Safaricom`,
+   `status == "delivered"` and `price == "0.000000"`. No supplier identifier is returned.
 8. **Validation error**: `messages.send({to: "12345", text: "x"})` ->
    `ERR(400, "to must be an E.164 phone number")`, `title == "Bad Request"`,
    `type == "about:blank"`. Not retried.
@@ -206,6 +207,19 @@ scoped to the sandbox environment of the test workspace.
 Each test drives the client through an injected transport that records
 requests and returns canned responses; sleeping is replaced by an injected
 zero-delay sleeper that records requested delays.
+
+- **SMS price previews** cover a zero sandbox estimate and a live 200
+  response with insufficient funds. Assert the decimal amounts, encoding,
+  parts and environment. Requests use only `POST /v1/messages/quote` and
+  never reach the send endpoint.
+- **Customer route metadata** covers country-wide and carrier-specific
+  labels, snapshot and historical sources, null scope or class, and older
+  responses without those fields. The compatibility ID is `opensms`.
+- **Legacy sender registration** uses fake quote and submission responses.
+  Assert all three current document IDs, the exact same markets and the latest
+  reviewed quote ID. New business-profile registrations use the console and
+  the offline examples never submit a paid request.
+
 
 1. **Header injection**: any call sends `Authorization: Bearer <key>`,
    `Accept: application/json`, `User-Agent: opensms-<lang>/<version>`; JSON

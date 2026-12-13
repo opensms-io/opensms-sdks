@@ -1409,14 +1409,14 @@ paths:
   /v1/sender-ids/quote:
     get:
       operationId: quoteSenderIdRegistration
-      summary: Quote current provider registration fees for selected markets
+      summary: Quote current registration fees for selected markets
       security: [{Session: []}, {ApiKey: [sender-ids:read]}]
       parameters:
       - {name: countries, in: query, required: true, schema: {type: string}, description: Comma-separated ISO2 country codes.}
       - $ref: '#/components/parameters/SessionWorkspace'
       - $ref: '#/components/parameters/SessionEnvironment'
       responses:
-        '200': {description: Current provider route and fee quote, content: {application/json: {schema: {$ref: '#/components/schemas/SenderIdFeeQuote'}}}}
+        '200': {description: Current fee quote by market. Supplier identities are not exposed., content: {application/json: {schema: {$ref: '#/components/schemas/SenderIdFeeQuote'}}}}
         '400': {$ref: '#/components/responses/Problem'}
         '401': {$ref: '#/components/responses/Problem'}
         '403': {$ref: '#/components/responses/Problem'}
@@ -1453,7 +1453,7 @@ paths:
       description: Browser sessions require explicit X-Workspace-ID and X-Environment. API keys remain bound to their
         stored workspace and environment. See docs/frontend-contract.md for operation roles and workspace-global resources.
     post:
-      summary: Request sender ID
+      summary: Request sender ID through the legacy API
       security:
       - Session: []
       - ApiKey:
@@ -1495,7 +1495,7 @@ paths:
           $ref: '#/components/responses/Problem'
         '503':
           $ref: '#/components/responses/Problem'
-      description: Owner/admin only. Reserved sender names are rejected before filing.
+      description: The console business application is required for new registrations in workspaces using business profiles. Legacy API registration requires verified business eligibility, current evidence, and the current fee quote for the same markets when fees apply. Owner/admin only. Reserved sender names are rejected before filing.
   /v1/keys/scopes:
     get:
       operationId: listKeyScopes
@@ -2299,6 +2299,45 @@ paths:
                     sell_price: {type: object, nullable: true, required: [amount, currency], properties: {amount: {type: string}, currency: {type: string}}}
                     p50_ms: {type: integer, nullable: true}
         '503': {$ref: '#/components/responses/ServiceUnavailable'}
+  /v1/messages/quote:
+    parameters:
+      - {$ref: '#/components/parameters/SessionWorkspace'}
+      - {$ref: '#/components/parameters/SessionEnvironment'}
+    post:
+      operationId: quoteMessage
+      summary: Preview current SMS cost and available funds
+      tags: [Messages]
+      security: [{ApiKey: [messages:write]}, {Session: []}]
+      description: Read-only normal-route estimate using the same sender, destination, FX, markup and multipart pricing as message admission. Sessions require owner, admin or developer membership. Does not send, reserve funds, increment send counters, or perform paid lookups. Insufficient funds returns 200 with sufficient_funds false. Prices and available funds can change before sending; admission remains authoritative. Scheduled messages are quoted at current admission pricing, since their funds are reserved on submission. Controlled route probes are not quoted.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/MessageQuoteRequest'}
+      responses:
+        '200':
+          description: Current estimated charge and available funds. Sandbox charge is zero.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/MessageQuote'}
+        '400': {$ref: '#/components/responses/Problem'}
+        '401': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '422':
+          description: Invalid quote input, unroutable destination, or unavailable current price. If an eligible route exists but no verified price is configured, the problem response has code no_verified_live_price and detail "no verified live price".
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Problem'}
+              examples:
+                noVerifiedLivePrice:
+                  summary: No verified live price is configured
+                  value:
+                    type: https://api.opensms.io/problems/no_verified_live_price
+                    title: Unprocessable Entity
+                    status: 422
+                    detail: no verified live price
+                    code: no_verified_live_price
+        '503': {$ref: '#/components/responses/Problem'}
   /v1/messages:
     parameters:
       - {$ref: '#/components/parameters/SessionWorkspace'}
@@ -6388,15 +6427,14 @@ components:
       type: object
       required: [quote_id, entries, totals]
       properties:
-        quote_id: {type: string, description: Fingerprint of current route and provider fee candidates.}
+        quote_id: {type: string, description: Fingerprint of current market and fee candidates. Supplier identities are not exposed.}
         entries:
           type: array
           items:
             type: object
-            required: [country, provider, fee_amount, fee_currency]
+            required: [country, fee_amount, fee_currency]
             properties:
               country: {type: string}
-              provider: {type: string}
               fee_amount: {type: string}
               fee_currency: {type: string}
         totals:
@@ -6578,6 +6616,29 @@ components:
         expires_at: {type: string, format: date-time}
         revoked_at: {type: string, format: date-time}
         current: {type: boolean}
+    MessageQuoteRequest:
+      type: object
+      required: [to, text]
+      additionalProperties: false
+      properties:
+        to: {type: string}
+        text: {type: string, minLength: 1, maxLength: 1600}
+        sender_id: {type: string, maxLength: 15, description: Approved sender value; omit to resolve the same default as admission.}
+        traffic_type: {type: string, enum: [otp, transactional, marketing]}
+        scheduled_at: {type: string, format: date-time}
+    MessageQuote:
+      type: object
+      required: [encoding, parts, currency, price_per_part, total_amount, available_balance, reserved_balance, sufficient_funds, environment]
+      properties:
+        encoding: {type: string, enum: [gsm7, ucs2]}
+        parts: {type: integer, minimum: 1}
+        currency: {type: string}
+        price_per_part: {type: string}
+        total_amount: {type: string}
+        available_balance: {type: string, description: Spendable wallet balance. Reserved funds have already been removed; do not subtract reserved_balance again.}
+        reserved_balance: {type: string, description: Funds already held for other operations.}
+        sufficient_funds: {type: boolean, description: Current available balance covers this estimate. This does not reserve funds or guarantee admission.}
+        environment: {type: string, enum: [sandbox, live]}
     CreateMessageRequest:
       type: object
       required: [to, text]
@@ -6604,6 +6665,10 @@ components:
         carrier_id: {type: [string, 'null'], format: uuid}
         carrier_name: {type: [string, 'null'], description: Current catalog label for the stored carrier identity; prefix inference is not verified ported-network detection.}
         destination_source: {type: string, enum: [prefix, hlr, unknown], description: Frozen admission lookup evidence. Unknown does not establish a carrier match.}
+        route_scope: {type: [string, 'null'], enum: [domestic, international, global, null], description: Verified route design independent of pricing. Global does not guarantee destination availability. Null when unverified or ambiguous.}
+        route_scope_source: {type: string, enum: [unknown, dispatch_snapshot]}
+        route_class: {type: [string, 'null'], enum: [standard, premium_global, null], description: Legacy customer-safe pricing tier from accepted submission evidence. premium_global does not establish international or global scope; use route_scope. Null for unattempted or uncertain submissions and conflicting route classes; sender names do not establish route usage.}
+        route_class_source: {type: string, enum: [unknown, dispatch_snapshot, historical_route], description: dispatch_snapshot is frozen on attempt insertion. historical_route was derived from linked historical routing configuration during upgrade. unknown accompanies an unclassified message.}
         cancelled_at: {type: [string, 'null'], format: date-time, description: Recorded cancellation transition time. Historical cancellations without reliable event evidence remain null.}
         billing:
           type: array
@@ -6641,12 +6706,14 @@ components:
       properties:
         id: {type: integer, format: int64}
         sequence: {type: integer}
-        route_id: {type: string, format: uuid}
-        route_name: {type: string, description: Current display name; not a frozen route-label snapshot.}
+        route_id: {type: string, enum: [opensms], deprecated: true, description: Compatibility field only. Always `opensms` and never an internal route identifier.}
+        route_name: {type: string, description: Current country/carrier display label; does not identify an upstream supplier.}
+        route_scope: {type: [string, 'null'], enum: [domestic, international, global, null], description: Verified route design independent of pricing. Global does not guarantee destination availability. Null when unverified or ambiguous.}
+        route_scope_source: {type: string, enum: [unknown, dispatch_snapshot]}
+        route_class: {type: [string, 'null'], enum: [standard, premium_global, null], description: Legacy pricing tier of this attempted route. premium_global does not establish scope; use route_scope. Independent of whether submission or delivery succeeded. Null where classification is unavailable. No supplier identity is exposed.}
+        route_class_source: {type: string, enum: [unknown, dispatch_snapshot, historical_route], description: dispatch_snapshot is frozen before submission; historical_route was derived from linked routing configuration during upgrade.}
         price: {type: [string, 'null'], description: Frozen customer quote. Null means unknown historical price; zero remains a decimal string with currency. Not provider cost and not an additional bill per attempt.}
         currency: {type: [string, 'null'], pattern: '^[A-Z]{3}$'}
-        provider: {type: string}
-        provider_message_id: {type: string}
         status: {type: string, enum: [submitting, submission_unknown, submitted, not_accepted, delivered, failed, expired]}
         error_code:
           type: string

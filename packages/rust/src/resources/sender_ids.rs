@@ -44,7 +44,9 @@ impl SenderIds {
             .await
     }
 
-    /// Apply for a sender ID. May charge fees, so it is never retried.
+    /// Register on a deployment that supports the legacy direct API.
+    /// Business-profile deployments require a console business application.
+    /// Legacy submission may charge fees and is never retried.
     pub async fn create(&self, params: &CreateSenderId) -> Result<SenderId> {
         self.http
             .send("POST", "/v1/sender-ids", params, Idem::None)

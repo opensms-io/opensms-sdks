@@ -46,13 +46,20 @@ the Javadoc and [spec/SURFACE.md](https://github.com/opensms-io/opensms-sdks/blo
 
 ### messages
 
+Use a key with `messages:write` to preview SMS cost and spendable funds before sending. Sandbox prices are zero. An insufficient-funds quote returns successfully with the funds flag set to false. A preview does not send a message or reserve funds. Monetary fields are decimal strings. The available balance already excludes reserved funds.
+
 ```java
+MessageQuote quote = opensms.messages().quote(new MessageQuoteParams("+254712345678", "Hi"));
+System.out.println(quote.totalAmount + " " + quote.currency + " " + quote.sufficientFunds);
+
 Message m = opensms.messages().send(new SendMessageParams("+254712345678", "Hello")
     .senderId("ACME").trafficType("transactional"));
 Page<Message> page = opensms.messages().list(new MessageListParams().status("delivered").limit(50));
 Message one = opensms.messages().get(m.id);
 opensms.messages().cancel(m.id); // only queued or scheduled messages
 ```
+
+Attempts use the compatibility route ID `opensms` and show a country/carrier label such as `KE / All carriers` or `KE / Safaricom`. Route scope and pricing class are separate, with individual source fields. Older responses may omit them.
 
 ### batches
 
@@ -138,12 +145,20 @@ opensms.numbers().createRule(n.id,
 
 ### senderIds
 
+For a new branded Sender ID, open [Sender IDs in the OpenSMS console](https://opensms.io/app/sender-ids), select a verified business, and submit a business application with its evidence. An approved individual identity can support workspace approval. A custom Sender ID also needs a qualifying business name, company, trademark, or equivalent business authorization.
+
+The API continues to support amendments of eligible rejected legacy Sender IDs. Upload the current certificate, signatory ID and authorization files in the console. Review a fresh fee quote for the exact markets selected for the amendment before submitting their document IDs. The amendment endpoint computes applicable fees and has no `quote_id` field.
+
+A legacy deployment that explicitly supports direct API registration can submit those same three document IDs and the reviewed quote ID. Use one shared market list and call the submission only after the reviewer accepts the totals. Here `reviewFees` is your application's approval callback and the three IDs identify the intended evidence.
+
 ```java
-SenderIdCheck check = opensms.senderIds().check("ACME", "KE");
-SenderIdDraft draft = opensms.senderIds().createDraft(new SenderIdDraftParams()
-    .value("ACME").kind("alphanumeric").countries(List.of("KE")).useCase("transactional"));
-SenderId s = opensms.senderIds().create(new SenderIdCreateParams("ACME", "alphanumeric",
-    List.of("KE"), List.of(certificateId, signatoryId, authorizationId)));
+List<String> markets = List.of("KE");
+List<String> evidence = List.of(certificateId, signatoryId, authorizationId);
+SenderIdQuote quote = opensms.senderIds().quote(markets);
+if (quote.quoteId != null && reviewFees.test(quote)) {
+    opensms.senderIds().create(new SenderIdCreateParams("ACME", "alphanumeric", markets, evidence)
+        .useCase("transactional").quoteId(quote.quoteId));
+}
 ```
 
 ### suppressions

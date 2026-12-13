@@ -10,6 +10,11 @@ type Messages struct {
 	http *transport
 }
 
+// Quote estimates the current SMS charge without sending or reserving funds.
+func (r *Messages) Quote(ctx context.Context, params QuoteMessageParams) (*MessageQuote, error) {
+	return call[MessageQuote](ctx, r.http, request{method: http.MethodPost, path: "/v1/messages/quote", body: params})
+}
+
 // Send sends one SMS (POST /v1/messages). An Idempotency-Key is generated
 // unless WithIdempotencyKey is passed, and reused on retries.
 func (r *Messages) Send(ctx context.Context, params SendMessageParams, opts ...CallOption) (*Message, error) {

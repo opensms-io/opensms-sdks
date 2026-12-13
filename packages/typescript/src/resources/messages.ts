@@ -3,11 +3,16 @@
  * @module
  */
 import { toWire } from '../models.js';
-import type { Attempt, ListMessagesParams, Message, Page, RequestOptions, SendMessageParams } from '../models.js';
+import type { Attempt, ListMessagesParams, Message, MessageQuote, Page, QuoteMessageParams, RequestOptions, SendMessageParams } from '../models.js';
 import { Resource, seg, wireQuery } from './base.js';
 
 /** Accessed as `client.messages`. */
 export class Messages extends Resource {
+  /** Estimate the current SMS charge without sending or reserving funds. */
+  quote({ to, text, senderId, trafficType, scheduledAt }: QuoteMessageParams, options?: RequestOptions): Promise<MessageQuote> {
+    return this.one({ method: 'POST', path: '/v1/messages/quote', json: toWire({ to, text, senderId, trafficType, scheduledAt }) }, options);
+  }
+
   /** Send one SMS. Idempotent: the SDK sends an Idempotency-Key and retries safely. */
   send(params: SendMessageParams, options?: RequestOptions): Promise<Message> {
     return this.one({ method: 'POST', path: '/v1/messages', json: toWire(params), idempotent: true }, options);
@@ -23,7 +28,7 @@ export class Messages extends Resource {
     return this.one({ method: 'GET', path: `/v1/messages/${seg(id)}` }, options);
   }
 
-  /** Provider submission attempts for a message. */
+  /** Customer-visible submission attempts for a message. */
   attempts(id: string, options?: RequestOptions): Promise<Attempt[]> {
     return this.array({ method: 'GET', path: `/v1/messages/${seg(id)}/attempts` }, options);
   }

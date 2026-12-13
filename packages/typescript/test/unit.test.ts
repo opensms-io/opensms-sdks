@@ -642,3 +642,72 @@ it('quotes a number and preserves nullable lookup evidence and freshness', async
   expect(legacy.cached).toBeUndefined();
   expect(legacy.fresh).toBeUndefined();
 });
+describe('read-only SMS quote and route metadata', () => {
+  it('quotes zero sandbox cost and live insufficient funds without sending', async () => {
+    const { client, calls } = harness([
+      { status: 200, body: { encoding: 'gsm7', parts: 1, currency: 'KES', price_per_part: '0.000000',
+        total_amount: '0.000000', available_balance: '1.000000', reserved_balance: '0.500000', sufficient_funds: true, environment: 'sandbox' } },
+      { status: 200, body: { encoding: 'ucs2', parts: 2, currency: 'KES', price_per_part: '1.250000',
+        total_amount: '2.500000', available_balance: '1.000000', reserved_balance: '9.000000', sufficient_funds: false, environment: 'live' } },
+    ]);
+    const input = { to: '+254700000001', text: 'Estimate' };
+    expect(await client.messages.quote(input)).toEqual({ encoding: 'gsm7', parts: 1, currency: 'KES',
+      pricePerPart: '0.000000', totalAmount: '0.000000', availableBalance: '1.000000', reservedBalance: '0.500000',
+      sufficientFunds: true, environment: 'sandbox' });
+    // A send request is structurally compatible. Quote must send only quote inputs.
+    const send = { ...input, senderId: 'OPENSMS', trafficType: 'transactional', scheduledAt: new Date('2030-01-01T09:00:00Z'),
+      metadata: { private: true }, callbackUrl: 'https://example.test/callback' };
+    expect(await client.messages.quote(send)).toEqual({ encoding: 'ucs2', parts: 2, currency: 'KES',
+      pricePerPart: '1.250000', totalAmount: '2.500000', availableBalance: '1.000000', reservedBalance: '9.000000',
+      sufficientFunds: false, environment: 'live' });
+    expect(calls).toHaveLength(2);
+    for (const call of calls) {
+      expect([call.method, new URL(call.url).pathname]).toEqual(['POST', '/v1/messages/quote']);
+      expect(call.headers['idempotency-key']).toBeUndefined();
+    }
+    expect(JSON.parse(String(calls[0]!.body))).toEqual(input);
+    expect(JSON.parse(String(calls[1]!.body))).toEqual({ ...input, sender_id: 'OPENSMS', traffic_type: 'transactional', scheduled_at: '2030-01-01T09:00:00.000Z' });
+  });
+
+  it('preserves route snapshots, nulls, display labels and older shapes', async () => {
+    const { client } = harness([
+      { status: 200, body: [
+        { id: 1, route_id: 'opensms', route_name: 'KE / All carriers', route_scope: 'domestic',
+          route_scope_source: 'dispatch_snapshot', route_class: 'standard', route_class_source: 'historical_route' },
+        { id: 2, route_id: 'opensms', route_name: 'KE / Safaricom', route_scope: null, route_scope_source: 'unknown',
+          route_class: null, route_class_source: null },
+        { id: 3, route_id: 'opensms', route_name: 'KE / All carriers' },
+      ] },
+      { status: 200, body: { id: message.id, route_scope: 'global', route_scope_source: 'dispatch_snapshot',
+        route_class: 'premium_global', route_class_source: 'dispatch_snapshot' } },
+    ]);
+    expect(await client.messages.attempts(message.id)).toEqual([
+      { id: 1, routeId: 'opensms', routeName: 'KE / All carriers', routeScope: 'domestic',
+        routeScopeSource: 'dispatch_snapshot', routeClass: 'standard', routeClassSource: 'historical_route' },
+      { id: 2, routeId: 'opensms', routeName: 'KE / Safaricom', routeScope: null,
+        routeScopeSource: 'unknown', routeClass: null, routeClassSource: null },
+      { id: 3, routeId: 'opensms', routeName: 'KE / All carriers' },
+    ]);
+    expect(await client.messages.get(message.id)).toMatchObject({ routeScope: 'global', routeScopeSource: 'dispatch_snapshot',
+      routeClass: 'premium_global', routeClassSource: 'dispatch_snapshot' });
+  });
+
+  it('serializes eligible legacy registration with current evidence and the same market quote', async () => {
+    const { client, calls } = harness([
+      { status: 200, body: { quote_id: 'sq_current', totals: [{ currency: 'KES', amount: '5.000000' }] } },
+      { status: 201, body: { id: 'legacy-sender' } },
+    ]);
+    const countries = ['KE'];
+    const quote = await client.senderIds.quote({ countries });
+    expect(quote.totals).toEqual([{ currency: 'KES', amount: '5.000000' }]);
+    // Uploaded certificate, signatory ID and authorization evidence.
+    const documents = ['00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000002',
+      '00000000-0000-4000-8000-000000000003'];
+    await client.senderIds.create({ value: 'ACME', kind: 'alphanumeric', countries, documents, quoteId: quote.quoteId });
+    expect(calls).toHaveLength(2);
+    expect([calls[0]!.method, new URL(calls[0]!.url).pathname, new URL(calls[0]!.url).searchParams.get('countries')])
+      .toEqual(['GET', '/v1/sender-ids/quote', 'KE']);
+    expect([calls[1]!.method, new URL(calls[1]!.url).pathname]).toEqual(['POST', '/v1/sender-ids']);
+    expect(JSON.parse(String(calls[1]!.body))).toEqual({ value: 'ACME', kind: 'alphanumeric', countries, documents, quote_id: 'sq_current' });
+  });
+});

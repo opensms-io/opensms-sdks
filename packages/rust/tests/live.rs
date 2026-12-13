@@ -293,11 +293,15 @@ async fn live_conformance() {
     let atts = c.messages().attempts(&mid).await.unwrap();
     assert!(!atts.is_empty());
     assert_eq!(atts[0].sequence, Some(1));
-    assert!(atts[0]
+    assert_eq!(atts[0].route_id.as_deref(), Some("opensms"));
+    let (country, carrier) = atts[0]
         .route_name
         .as_deref()
         .unwrap()
-        .starts_with("Mock provider (sandbox)"));
+        .split_once(" / ")
+        .unwrap();
+    assert!(country.len() == 2 && country.bytes().all(|b| b.is_ascii_uppercase()));
+    assert!(!carrier.trim().is_empty());
     assert_eq!(atts[0].status.as_deref(), Some("delivered"));
     assert_eq!(atts[0].price.as_deref(), Some("0.000000"));
 

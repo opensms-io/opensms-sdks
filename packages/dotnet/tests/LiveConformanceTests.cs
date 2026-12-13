@@ -158,7 +158,10 @@ namespace Opensms.Tests
             var attempts = await c.Messages.AttemptsAsync(m.Id);
             Assert.NotEmpty(attempts);
             Assert.Equal(1, attempts[0].Sequence);
-            Assert.StartsWith("Mock provider (sandbox)", attempts[0].RouteName);
+            Assert.Equal("opensms", attempts[0].RouteId);
+            Assert.Matches("^KE / .+$", attempts[0].RouteName ?? "");
+            Assert.Null(attempts[0].Provider);
+            Assert.Null(attempts[0].ProviderMessageId);
             Assert.Equal("delivered", attempts[0].Status);
             Assert.Equal("0.000000", attempts[0].Price);
 

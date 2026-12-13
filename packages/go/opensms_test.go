@@ -836,3 +836,106 @@ func TestLookupQuoteAndNullableFreshness(t *testing.T) {
 		t.Fatalf("legacy lookup reported freshness: %+v", *legacy)
 	}
 }
+
+func TestMessageQuotePreviewOnly(t *testing.T) {
+	h := newHarness(t, []mockResponse{
+		ok(200, `{"encoding":"gsm7","parts":1,"currency":"KES","price_per_part":"0.000000","total_amount":"0.000000","available_balance":"1.000000","reserved_balance":"0.500000","sufficient_funds":true,"environment":"sandbox"}`),
+		ok(200, `{"encoding":"ucs2","parts":2,"currency":"KES","price_per_part":"1.250000","total_amount":"2.500000","available_balance":"1.000000","reserved_balance":"9.000000","sufficient_funds":false,"environment":"live"}`),
+	})
+	ctx := context.Background()
+	p := QuoteMessageParams{To: "+254700000001", Text: "Estimate"}
+	zero, err := h.client.Messages.Quote(ctx, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := (MessageQuote{"gsm7", 1, "KES", "0.000000", "0.000000", "1.000000", "0.500000", true, "sandbox"}); *zero != want {
+		t.Fatalf("sandbox quote = %+v", zero)
+	}
+	p.SenderID = "OPENSMS"
+	p.TrafficType = "transactional"
+	p.ScheduledAt = time.Date(2030, 1, 1, 12, 0, 0, 0, time.FixedZone("EAT", 3*3600))
+	live, err := h.client.Messages.Quote(ctx, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := (MessageQuote{"ucs2", 2, "KES", "1.250000", "2.500000", "1.000000", "9.000000", false, "live"}); *live != want {
+		t.Fatalf("live quote = %+v", live)
+	}
+	if len(h.mock.requests) != 2 {
+		t.Fatalf("unexpected request count: %d", len(h.mock.requests))
+	}
+	for _, r := range h.mock.requests {
+		if r.method != "POST" || r.path != "/v1/messages/quote" || r.header.Get("Idempotency-Key") != "" {
+			t.Fatalf("not a read-only quote: %+v", r)
+		}
+	}
+	if got := string(h.mock.requests[0].body); got != `{"to":"+254700000001","text":"Estimate"}` {
+		t.Fatalf("minimal body = %s", got)
+	}
+	if got := string(h.mock.requests[1].body); got != `{"to":"+254700000001","text":"Estimate","sender_id":"OPENSMS","traffic_type":"transactional","scheduled_at":"2030-01-01T09:00:00Z"}` {
+		t.Fatalf("optional fields = %s", got)
+	}
+}
+
+func TestCustomerRouteMetadata(t *testing.T) {
+	h := newHarness(t, []mockResponse{
+		ok(200, `[{"id":1,"route_id":"opensms","route_name":"KE / All carriers","route_scope":"domestic","route_scope_source":"dispatch_snapshot","route_class":"standard","route_class_source":"historical_route"},{"id":2,"route_id":"opensms","route_name":"KE / Safaricom","route_scope":null,"route_scope_source":"unknown","route_class":null,"route_class_source":null},{"id":3,"route_id":"opensms","route_name":"KE / All carriers"}]`),
+		ok(200, `{"id":"message","route_scope":"global","route_scope_source":"dispatch_snapshot","route_class":"premium_global","route_class_source":"historical_route"}`),
+	})
+	ctx := context.Background()
+	attempts, err := h.client.Messages.Attempts(ctx, "message")
+	if err != nil || len(attempts) != 3 {
+		t.Fatalf("attempts = %+v, err = %v", attempts, err)
+	}
+	a, b, old := attempts[0], attempts[1], attempts[2]
+	if a.RouteID != "opensms" || a.RouteName != "KE / All carriers" || a.Provider != "" || a.ProviderMessageID != "" ||
+		a.RouteScope == nil || *a.RouteScope != "domestic" || a.RouteScopeSource == nil || *a.RouteScopeSource != "dispatch_snapshot" ||
+		a.RouteClass == nil || *a.RouteClass != "standard" || a.RouteClassSource == nil || *a.RouteClassSource != "historical_route" {
+		t.Fatalf("country-wide route = %+v", a)
+	}
+	if b.RouteID != "opensms" || b.RouteName != "KE / Safaricom" || b.RouteScope != nil || b.RouteClass != nil ||
+		b.RouteScopeSource == nil || *b.RouteScopeSource != "unknown" || b.RouteClassSource != nil || old.RouteScope != nil ||
+		old.RouteScopeSource != nil || old.RouteClass != nil || old.RouteClassSource != nil {
+		t.Fatalf("carrier or older route metadata = %+v %+v", b, old)
+	}
+	message, err := h.client.Messages.Get(ctx, "message")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if message.RouteScope == nil || *message.RouteScope != "global" || message.RouteClass == nil || *message.RouteClass != "premium_global" ||
+		message.RouteScopeSource == nil || *message.RouteScopeSource != "dispatch_snapshot" || message.RouteClassSource == nil ||
+		*message.RouteClassSource != "historical_route" {
+		t.Fatalf("message route metadata = %+v", message)
+	}
+}
+
+func TestLegacySenderRegistrationUsesQuotedMarketsAndCurrentEvidence(t *testing.T) {
+	h := newHarness(t, []mockResponse{ok(200, `{"quote_id":"sq_current","totals":[{"currency":"KES","amount":"5.000000"}]}`), ok(201, `{"id":"legacy"}`)})
+	ctx := context.Background()
+	markets := []string{"KE"}
+	quote, err := h.client.SenderIDs.Quote(ctx, QuoteSenderIDParams{Countries: markets})
+	if err != nil || len(quote.Totals) != 1 || quote.Totals[0].Amount != "5.000000" {
+		t.Fatalf("quote read failed: %+v %v", quote, err)
+	}
+	// These IDs represent uploaded certificate, signatory ID and authorization evidence.
+	docs := []string{"00000000-0000-4000-8000-000000000001", "00000000-0000-4000-8000-000000000002", "00000000-0000-4000-8000-000000000003"}
+	_, err = h.client.SenderIDs.Create(ctx, CreateSenderIDParams{
+		Value: "ACME", Kind: "alphanumeric", UseCase: "transactional", Countries: markets, Documents: docs, QuoteID: quote.QuoteID,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, second := h.mock.requests[0], h.mock.requests[1]
+	if first.method != "GET" || first.url != "http://mock.test/v1/sender-ids/quote?countries=KE" ||
+		second.method != "POST" || second.path != "/v1/sender-ids" {
+		t.Fatalf("requests = %+v", h.mock.requests)
+	}
+	var body CreateSenderIDParams
+	if err := json.Unmarshal(second.body, &body); err != nil {
+		t.Fatal(err)
+	}
+	if body.QuoteID != "sq_current" || strings.Join(body.Countries, ",") != "KE" ||
+		strings.Join(body.Documents, ",") != strings.Join(docs, ",") {
+		t.Fatalf("registration body = %+v", body)
+	}
+}

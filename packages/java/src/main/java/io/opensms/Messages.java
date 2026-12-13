@@ -2,6 +2,7 @@ package io.opensms;
 
 import io.opensms.models.Message;
 import io.opensms.models.MessageAttempt;
+import io.opensms.models.MessageQuote;
 import io.opensms.models.Page;
 
 import java.util.List;
@@ -36,6 +37,12 @@ public final class Messages {
     public Message send(SendMessageParams params, RequestOptions options) {
         return t.json("POST", "/v1/messages", params.toWire(), ApiTransport.idempotencyKey(options),
                 ApiTransport.type(Message.class));
+    }
+
+    /** Estimate current SMS pricing without sending or reserving funds. */
+    public MessageQuote quote(MessageQuoteParams params) {
+        return t.json("POST", "/v1/messages/quote", params.toWire(), null,
+                ApiTransport.type(MessageQuote.class));
     }
 
     /** @return the first page of messages, newest first. */

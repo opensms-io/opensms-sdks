@@ -36,8 +36,10 @@ final class SenderIds
     }
 
     /**
-     * Register a sender ID. May charge fees (see {@see quote()}), so it is
-     * never retried automatically. Params: `value`, `kind`, `countries`,
+     * Register a sender ID on a workspace that supports legacy registration.
+     * Use a Console business application if the workspace uses business profiles.
+     * Legacy registration may charge fees (see {@see quote()}) and is never
+     * retried automatically. Params: `value`, `kind`, `countries`,
      * `documents` (required), `use_case`, `sample_message`, `draft_id`,
      * `draft_version`, `quote_id`.
      *

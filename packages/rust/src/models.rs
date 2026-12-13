@@ -138,6 +138,14 @@ pub struct Message {
     pub carrier_name: Option<String>,
     /// `prefix|hlr|unknown`.
     pub destination_source: Option<String>,
+    /// Verified route scope, when available.
+    pub route_scope: Option<String>,
+    /// Source of the verified route scope.
+    pub route_scope_source: Option<String>,
+    /// Customer-facing pricing class, independent of route scope.
+    pub route_class: Option<String>,
+    /// Source of the pricing classification.
+    pub route_class_source: Option<String>,
     /// Billing lines (get and list only).
     pub billing: Option<Vec<Value>>,
 }
@@ -177,6 +185,58 @@ impl SendMessage {
     }
 }
 
+/// Body of the read-only `messages.quote` operation.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct MessageQuoteParams {
+    /// Destination in E.164.
+    pub to: String,
+    /// Message content.
+    pub text: String,
+    /// Approved sender value. Omit to resolve the workspace default.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sender_id: Option<String>,
+    /// `otp|transactional|marketing`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub traffic_type: Option<String>,
+    /// RFC 3339 send time.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub scheduled_at: Option<String>,
+}
+
+impl MessageQuoteParams {
+    /// A quote request with the two required fields.
+    pub fn new(to: impl Into<String>, text: impl Into<String>) -> Self {
+        Self {
+            to: to.into(),
+            text: text.into(),
+            ..Default::default()
+        }
+    }
+}
+
+/// Current SMS pricing and funds. A quote does not send or reserve funds.
+#[derive(Debug, Clone, Deserialize)]
+pub struct MessageQuote {
+    /// `gsm7|ucs2`.
+    pub encoding: String,
+    /// Number of SMS parts.
+    pub parts: i64,
+    /// Workspace billing currency.
+    pub currency: String,
+    /// Estimated price per SMS part, as a decimal string.
+    pub price_per_part: String,
+    /// Estimated total, as a decimal string.
+    pub total_amount: String,
+    /// Spendable funds as a decimal string, already excluding reservations.
+    pub available_balance: String,
+    /// Funds already held for other operations, as a decimal string.
+    pub reserved_balance: String,
+    /// Whether spendable funds cover the estimate.
+    pub sufficient_funds: bool,
+    /// `sandbox|live`.
+    pub environment: String,
+}
+
 /// Query for `messages.list`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ListMessages {
@@ -203,17 +263,25 @@ pub struct Attempt {
     pub id: i64,
     /// 1-based sequence.
     pub sequence: Option<i64>,
-    /// Route UUID.
+    /// Compatibility value `opensms`.
     pub route_id: Option<String>,
-    /// Route name.
+    /// Customer-facing country and carrier label.
     pub route_name: Option<String>,
+    /// Verified route scope, when available.
+    pub route_scope: Option<String>,
+    /// Source of the verified route scope.
+    pub route_scope_source: Option<String>,
+    /// Customer-facing pricing class, independent of route scope.
+    pub route_class: Option<String>,
+    /// Source of the pricing classification.
+    pub route_class_source: Option<String>,
     /// Price, decimal string.
     pub price: Option<String>,
     /// Price currency.
     pub currency: Option<String>,
-    /// Provider name.
+    /// Legacy response field. The current endpoint omits supplier identifiers.
     pub provider: Option<String>,
-    /// Provider's message id.
+    /// Legacy response field. The current endpoint omits supplier identifiers.
     pub provider_message_id: Option<String>,
     /// Attempt status.
     pub status: Option<String>,

@@ -45,6 +45,14 @@ for the full surface.
 
 ### messages
 
+Preview SMS price and available funds without submitting or reserving funds. Amounts are decimal strings and insufficient funds is a successful estimate with `sufficient_funds` false. Review the result before submitting a separate send request.
+
+```ruby
+estimate = client.messages.quote(to: "+254712345678", text: "Your order shipped")
+```
+
+Delivery attempts use the compatibility route ID `opensms` and customer-safe country/carrier labels. Route scope and pricing class, when supplied, describe different properties. Attempt prices are snapshots and should not be added up as charges.
+
 ```ruby
 msg = client.messages.send(to: "+254712345678", text: "Hi Ada", sender_id: "ACME")
 client.messages.list(limit: 20, status: "delivered", country: "KE")
@@ -150,18 +158,27 @@ client.numbers.release(number[:id])
 
 ### sender_ids
 
-```ruby
-quote = client.sender_ids.quote(countries: ["KE", "NG"])
-sender = client.sender_ids.create(value: "ACME", kind: "alphanumeric", countries: ["KE"],
-                                  use_case: "transactional", documents: ["doc-id-1"],
-                                  quote_id: quote[:quote_id])   # may charge fees: never auto-retried
-client.sender_ids.update(sender[:id], use_case: "otp", countries: ["KE"], documents: ["doc-id-1"])
+Start a new custom sender registration in [the OpenSMS console](https://opensms.io/app/sender-ids) if your workspace uses business profiles. Submit a sender business application using approved evidence. A personal workspace approval can enable shared-sender SMS but cannot authorize a custom sender name.
 
-draft = client.sender_ids.create_draft(source: "application", value: "ACME", kind: "alphanumeric", countries: ["KE"])
-client.sender_ids.update_draft(draft[:id], version: draft[:version], sample_message: "Your code is 1234")
+Use this API example only when OpenSMS has enabled legacy registration for your verified business workspace. Collect the current `certificate`, `signatory-id`, and `authorization` document IDs uploaded in the same workspace. Have the owner review the quote entries and totals and explicitly confirm the fees in the review callback before submitting. Quote and submit the same markets. If the quote has changed, fetch a new one and confirm again. Registration can charge fees.
+
+<!-- legacy-sender-registration -->
+```ruby
+def register_legacy_sender(client, countries:, certificate_id:, signatory_id:, authorization_id:, &review_fees)
+  countries = countries.dup.freeze
+  quote = client.sender_ids.quote(countries: countries)
+  quote_id = quote.fetch(:quote_id)
+  return unless review_fees.call(quote)
+
+  client.sender_ids.create(
+    value: "ACME", kind: "alphanumeric", use_case: "transactional",
+    countries: countries, documents: [certificate_id, signatory_id, authorization_id],
+    quote_id: quote_id
+  )
+end
 ```
 
-Document upload and download are console-only and not part of the SDK.
+For amendments to a rejected legacy sender, use the update operation with current evidence. The amendment request does not accept a quote ID.
 
 ### suppressions
 

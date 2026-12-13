@@ -90,6 +90,10 @@ public struct Message: Decodable {
     public let carrierName: String?
     /// `prefix|hlr|unknown`
     public let destinationSource: String?
+    public let routeScope: String?
+    public let routeScopeSource: String?
+    public let routeClass: String?
+    public let routeClassSource: String?
     public let billing: [MessageBilling]?
 
     enum CodingKeys: String, CodingKey {
@@ -109,6 +113,10 @@ public struct Message: Decodable {
         case carrierId = "carrier_id"
         case carrierName = "carrier_name"
         case destinationSource = "destination_source"
+        case routeScope = "route_scope"
+        case routeScopeSource = "route_scope_source"
+        case routeClass = "route_class"
+        case routeClassSource = "route_class_source"
     }
 }
 
@@ -127,15 +135,22 @@ public struct MessageBilling: Decodable {
     }
 }
 
-/// One provider submission attempt for a message.
+/// One submission attempt, with a customer-facing route label.
 public struct MessageAttempt: Decodable {
     public let id: Int
     public let sequence: Int?
+    /// Compatibility value `opensms`.
     public let routeId: String?
     public let routeName: String?
+    public let routeScope: String?
+    public let routeScopeSource: String?
+    public let routeClass: String?
+    public let routeClassSource: String?
     public let price: String?
     public let currency: String?
+    /// Legacy response field. The current endpoint omits supplier identifiers.
     public let provider: String?
+    /// Legacy response field. The current endpoint omits supplier identifiers.
     public let providerMessageId: String?
     /// `submitting|submission_unknown|submitted|not_accepted|delivered|failed|expired`
     public let status: String?
@@ -149,6 +164,10 @@ public struct MessageAttempt: Decodable {
         case id, sequence, price, currency, provider, status
         case routeId = "route_id"
         case routeName = "route_name"
+        case routeScope = "route_scope"
+        case routeScopeSource = "route_scope_source"
+        case routeClass = "route_class"
+        case routeClassSource = "route_class_source"
         case providerMessageId = "provider_message_id"
         case errorCode = "error_code"
         case submittedAt = "submitted_at"

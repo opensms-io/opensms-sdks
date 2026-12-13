@@ -646,6 +646,218 @@ async fn decimal_strings_and_unknown_fields() {
 }
 
 #[tokio::test]
+async fn message_quote_uses_only_quote_endpoint_and_keeps_insufficient_funds() {
+    let (c, t, _) = setup(vec![
+        resp(
+            200,
+            json!({"encoding":"gsm7","parts":1,"currency":"KES","price_per_part":"0.000000","total_amount":"0.000000","available_balance":"0.000000","reserved_balance":"0.000000","sufficient_funds":true,"environment":"sandbox"}),
+        ),
+        resp(
+            200,
+            json!({"encoding":"ucs2","parts":2,"currency":"KES","price_per_part":"0.650000","total_amount":"1.300000","available_balance":"1.250000","reserved_balance":"2.000000","sufficient_funds":false,"environment":"live"}),
+        ),
+    ]);
+    let to = "+254700000012";
+    let sandbox = c
+        .messages()
+        .quote(&opensms::MessageQuoteParams::new(to, "Hi"))
+        .await
+        .unwrap();
+    assert_eq!(
+        (sandbox.environment.as_str(), sandbox.total_amount.as_str()),
+        ("sandbox", "0.000000")
+    );
+    assert_eq!((sandbox.encoding.as_str(), sandbox.parts), ("gsm7", 1));
+    assert!(sandbox.sufficient_funds);
+    let p = opensms::MessageQuoteParams {
+        sender_id: Some("ACME".into()),
+        traffic_type: Some("transactional".into()),
+        scheduled_at: Some("2027-01-02T12:00:00Z".into()),
+        ..opensms::MessageQuoteParams::new(to, "Hello ☀")
+    };
+    let live = c.messages().quote(&p).await.unwrap();
+    assert_eq!(
+        (
+            live.environment.as_str(),
+            live.encoding.as_str(),
+            live.parts
+        ),
+        ("live", "ucs2", 2)
+    );
+    assert_eq!(live.currency, "KES");
+    assert_eq!(live.price_per_part, "0.650000");
+    assert_eq!(live.total_amount, "1.300000");
+    assert_eq!(live.available_balance, "1.250000");
+    assert_eq!(live.reserved_balance, "2.000000");
+    assert!(!live.sufficient_funds);
+    let requests = t.requests();
+    assert_eq!(requests.len(), 2);
+    for req in &requests {
+        assert_eq!(req.method, "POST");
+        assert_eq!(req.url, "http://host/v1/messages/quote");
+        assert_eq!(req.header("idempotency-key"), None);
+    }
+    let body =
+        |i: usize| serde_json::from_slice::<Value>(requests[i].body.as_ref().unwrap()).unwrap();
+    assert_eq!(body(0), json!({"to":to,"text":"Hi"}));
+    assert_eq!(
+        body(1),
+        json!({"to":to,"text":"Hello ☀","sender_id":"ACME","traffic_type":"transactional","scheduled_at":"2027-01-02T12:00:00Z"})
+    );
+}
+
+#[tokio::test]
+async fn route_labels_and_nullable_metadata() {
+    let (c, _, _) = setup(vec![
+        resp(
+            200,
+            json!([
+                {"id":1,"route_id":"opensms","route_name":"KE / All carriers","route_scope":"domestic","route_scope_source":"dispatch_snapshot","route_class":"standard","route_class_source":"dispatch_snapshot"},
+                {"id":2,"route_id":"opensms","route_name":"KE / Safaricom","route_scope":null,"route_scope_source":"unknown","route_class":null,"route_class_source":"unknown"},
+                {"id":3,"route_id":"opensms","route_name":"KE"}
+            ]),
+        ),
+        resp(
+            200,
+            json!({"id":"message","route_scope":null,"route_scope_source":"unknown","route_class":"standard","route_class_source":"historical_route"}),
+        ),
+    ]);
+    let attempts = c.messages().attempts("message").await.unwrap();
+    assert!(attempts
+        .iter()
+        .all(|a| a.route_id.as_deref() == Some("opensms")
+            && a.provider.is_none()
+            && a.provider_message_id.is_none()));
+    assert_eq!(
+        attempts
+            .iter()
+            .map(|a| a.route_name.as_deref().unwrap())
+            .collect::<Vec<_>>(),
+        ["KE / All carriers", "KE / Safaricom", "KE"]
+    );
+    assert_eq!(attempts[0].route_scope.as_deref(), Some("domestic"));
+    assert_eq!(
+        attempts[0].route_scope_source.as_deref(),
+        Some("dispatch_snapshot")
+    );
+    assert_eq!(attempts[0].route_class.as_deref(), Some("standard"));
+    assert_eq!(
+        attempts[0].route_class_source.as_deref(),
+        Some("dispatch_snapshot")
+    );
+    assert_eq!(attempts[1].route_scope, None);
+    assert_eq!(attempts[1].route_class, None);
+    assert_eq!(attempts[1].route_scope_source.as_deref(), Some("unknown"));
+    assert_eq!(attempts[2].route_scope_source, None);
+    assert_eq!(attempts[2].route_class_source, None);
+    let message = c.messages().get("message").await.unwrap();
+    assert_eq!(message.route_scope, None);
+    assert_eq!(message.route_scope_source.as_deref(), Some("unknown"));
+    assert_eq!(message.route_class.as_deref(), Some("standard"));
+    assert_eq!(
+        message.route_class_source.as_deref(),
+        Some("historical_route")
+    );
+}
+
+#[tokio::test]
+async fn legacy_sender_evidence_and_quote_use_the_same_markets() {
+    let (c, t, _) = setup(vec![
+        resp(
+            200,
+            json!({"items":[
+                {"id":"cert","kind":"certificate","scan_status":"clean","is_current":true},
+                {"id":"signatory","kind":"signatory-id","scan_status":"clean","is_current":true},
+                {"id":"auth","kind":"authorization","scan_status":"clean","is_current":true}
+            ]}),
+        ),
+        resp(
+            200,
+            json!({"quote_id":"sq_fresh","entries":[{"country":"KE","fee_amount":"100.000000","fee_currency":"KES"}],"totals":[{"currency":"KES","amount":"100.000000"}]}),
+        ),
+        resp(201, json!({"id":"sender"})),
+        resp(200, json!({"id":"sender"})),
+    ]);
+    let senders = c.sender_ids();
+    let markets = vec!["KE".to_string()];
+    let docs = senders.list_documents().await.unwrap();
+    let evidence: Vec<String> = ["certificate", "signatory-id", "authorization"]
+        .into_iter()
+        .map(|kind| {
+            docs.iter()
+                .find(|doc| {
+                    doc.kind.as_deref() == Some(kind)
+                        && doc.scan_status.as_deref() == Some("clean")
+                        && doc.is_current == Some(true)
+                })
+                .unwrap()
+                .id
+                .clone()
+        })
+        .collect();
+    let quote = senders
+        .quote(&QuoteSenderId {
+            countries: markets.clone(),
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        quote.totals.unwrap()[0].amount.as_deref(),
+        Some("100.000000")
+    );
+    let sender = senders
+        .create(&opensms::CreateSenderId {
+            value: "ACME".into(),
+            kind: "alphanumeric".into(),
+            countries: markets.clone(),
+            documents: evidence.clone(),
+            use_case: Some("transactional".into()),
+            quote_id: quote.quote_id,
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    senders
+        .update(
+            &sender.id,
+            &opensms::UpdateSenderId {
+                use_case: "transactional".into(),
+                countries: markets,
+                documents: evidence,
+                sample_message: None,
+            },
+        )
+        .await
+        .unwrap();
+
+    let requests = t.requests();
+    assert_eq!(
+        requests
+            .iter()
+            .map(|r| r.method.as_str())
+            .collect::<Vec<_>>(),
+        ["GET", "GET", "POST", "PATCH"]
+    );
+    assert_eq!(
+        requests[1].url,
+        "http://host/v1/sender-ids/quote?countries=KE"
+    );
+    let body =
+        |i: usize| serde_json::from_slice::<Value>(requests[i].body.as_ref().unwrap()).unwrap();
+    let registration = body(2);
+    assert_eq!(registration["quote_id"], "sq_fresh");
+    assert_eq!(registration["countries"], json!(["KE"]));
+    assert_eq!(
+        registration["documents"],
+        json!(["cert", "signatory", "auth"])
+    );
+    let amendment = body(3);
+    assert!(amendment.get("quote_id").is_none());
+    assert_eq!(amendment["countries"], registration["countries"]);
+    assert_eq!(amendment["documents"], registration["documents"]);
+}
+
+#[tokio::test]
 async fn lookup_quote_preserves_nullable_evidence_and_freshness() {
     let to = "+254700000001";
     let (c, t, _) = setup(vec![

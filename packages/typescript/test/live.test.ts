@@ -157,7 +157,10 @@ describe.skipIf(!LIVE)('live conformance (typescript)', () => {
     expect(attempts.length).toBeGreaterThanOrEqual(1);
     const a = attempts[0]!;
     expect(a.sequence).toBe(1);
-    expect(a.routeName?.startsWith('Mock provider (sandbox)')).toBe(true);
+    expect(a.routeId).toBe('opensms');
+    expect(a.routeName).toMatch(/^KE \/ .+$/);
+    expect(a.provider).toBeUndefined();
+    expect(a.providerMessageId).toBeUndefined();
     expect(a.status).toBe('delivered');
     expect(a.price).toBe('0.000000');
   }, T);

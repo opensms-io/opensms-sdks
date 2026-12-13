@@ -159,7 +159,9 @@ final class LiveConformanceTests: XCTestCase {
             let attempts = try await c.messages.attempts(messageId)
             let first = try XCTUnwrap(attempts.first)
             XCTAssertEqual(first.sequence, 1)
-            XCTAssertTrue(first.routeName?.hasPrefix("Mock provider (sandbox)") ?? false, "route \(first.routeName ?? "nil")")
+            XCTAssertEqual(first.routeId, "opensms")
+            let label = try XCTUnwrap(first.routeName)
+            XCTAssertNotNil(label.range(of: #"^[A-Z]{2} / .+$"#, options: .regularExpression))
             XCTAssertEqual(first.status, "delivered")
             XCTAssertEqual(first.price, "0.000000")
         }

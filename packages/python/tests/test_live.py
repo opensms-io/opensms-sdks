@@ -180,7 +180,9 @@ def test_07_attempts(c):
     assert isinstance(attempts, list) and attempts
     first = attempts[0]
     assert first["sequence"] == 1
-    assert first["route_name"].startswith("Mock provider (sandbox)")
+    assert first["route_id"] == "opensms"
+    assert first["route_name"].startswith("KE / ") and first["route_name"][len("KE / "):].strip()
+    assert {"provider", "provider_id", "provider_message_id", "external_message_id"}.isdisjoint(first)
     assert first["status"] == "delivered"
     assert first["price"] == "0.000000"
 

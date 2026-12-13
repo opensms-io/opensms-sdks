@@ -20,6 +20,19 @@ final class Messages
     }
 
     /**
+     * Preview SMS cost and available funds without sending or reserving funds.
+     *
+     * @param array<string, mixed> $params to, text, sender_id, traffic_type, scheduled_at
+     * @return array{encoding: string, parts: int, currency: string, price_per_part: string, total_amount: string, available_balance: string, reserved_balance: string, sufficient_funds: bool, environment: string}
+     */
+    public function quote(array $params): array
+    {
+        $body = Models::map($params, Models::MESSAGE_QUOTE, ['to', 'text']);
+
+        return Models::object($this->transport->request('POST', '/v1/messages/quote', [], $body));
+    }
+
+    /**
      * Send one SMS. Returns the Message (201).
      *
      * Params: `to` (E.164, required), `text` (required), `sender_id`,
@@ -65,7 +78,7 @@ final class Messages
     }
 
     /**
-     * List provider submission attempts for a message.
+     * List customer-safe delivery attempts for a message.
      *
      * @return list<array<string, mixed>>
      */

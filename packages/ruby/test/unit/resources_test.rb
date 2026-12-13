@@ -8,6 +8,72 @@ require "time"
 class ResourcesTest < Minitest::Test
   include ClientHelpers
 
+  def test_message_quote_preserves_zero_sandbox_cost_and_insufficient_live_funds
+    sandbox = { encoding: "gsm7", parts: 1, currency: "KES", price_per_part: "0.000000",
+                total_amount: "0.000000", available_balance: "0.000000", reserved_balance: "0.000000",
+                sufficient_funds: true, environment: "sandbox" }
+    live = sandbox.merge(encoding: "ucs2", parts: 2, price_per_part: "0.750000",
+                         total_amount: "1.500000", available_balance: "0.700000", reserved_balance: "0.050000",
+                         sufficient_funds: false, environment: "live")
+    @http.enqueue(body: sandbox).enqueue(body: live)
+    to = "+254700000012"
+    assert_equal sandbox, @client.messages.quote(to: to, text: "Hello")
+    result = @client.messages.quote(to: to, text: "Habari 你好", sender_id: "ACME", traffic_type: "transactional",
+                                    scheduled_at: Time.new(2030, 1, 2, 15, 0, 0, "+03:00"))
+    assert_equal live, result
+    assert_equal false, result[:sufficient_funds]
+    assert_equal [[:post, "/v1/messages/quote"]] * 2, @http.requests.map { |r| [r.method, r.path] }
+    assert_equal [
+      { to: to, text: "Hello" },
+      { to: to, text: "Habari 你好", sender_id: "ACME", traffic_type: "transactional",
+        scheduled_at: "2030-01-02T12:00:00Z" }
+    ], @http.requests.map(&:json)
+    @http.requests.each { |r| refute r.headers.key?("Idempotency-Key") }
+  end
+
+  def test_customer_attempts_preserve_sanitized_labels_and_route_metadata
+    base = { route_id: "opensms", status: "delivered", submitted_at: "2030-01-02T12:00:00Z" }
+    attempts = [
+      base.merge(id: 1, sequence: 1, route_name: "KE / All carriers", route_scope: nil, route_scope_source: "unknown",
+                 route_class: nil, route_class_source: "unknown", price: nil, currency: nil),
+      base.merge(id: 2, sequence: 2, route_name: "KE / Safaricom", route_scope: "domestic",
+                 route_scope_source: "dispatch_snapshot", route_class: "standard", route_class_source: "historical_route",
+                 price: "0.000000", currency: "KES"),
+      base.merge(id: 3, sequence: 3, route_name: "KE / All carriers", price: "0.000000", currency: "KES")
+    ]
+    @http.enqueue(body: attempts)
+    decoded = @client.messages.attempts("a/b")
+    assert_equal attempts, decoded
+    assert_equal "/v1/messages/a%2Fb/attempts", @http.last.path
+    decoded.each { |attempt| assert_empty attempt.keys & %i[provider provider_message_id] }
+  end
+
+  def test_readme_legacy_sender_reviews_current_quote_for_exact_markets_and_evidence
+    readme = File.read(File.expand_path("../../README.md", __dir__))
+    example = readme[/<!-- legacy-sender-registration -->\n```ruby\n(.*?)\n```/m, 1]
+    refute_nil example
+    guide = Module.new
+    guide.module_eval(example, "README.md")
+    caller = Object.new.extend(guide)
+    initial = { quote_id: "sq_initial", entries: [{ country: "KE" }], totals: [{ currency: "KES", amount: "10" }] }
+    latest = initial.merge(quote_id: "sq_current", totals: [{ currency: "KES", amount: "11" }])
+    @http.enqueue(body: initial).enqueue(body: latest).enqueue(status: 201, body: { id: "sender" })
+    args = { countries: ["KE"], certificate_id: "certificate-id", signatory_id: "signatory-id",
+             authorization_id: "authorization-id" }
+    reviewed = []
+    assert_nil caller.register_legacy_sender(@client, **args) { |quote| reviewed << quote; false }
+    assert_equal 1, @http.requests.length
+    assert_equal({ id: "sender" }, caller.register_legacy_sender(@client, **args) { |quote| reviewed << quote; true })
+    assert_equal [initial, latest], reviewed
+    assert_equal [
+      [:get, "/v1/sender-ids/quote", "countries=KE"],
+      [:get, "/v1/sender-ids/quote", "countries=KE"],
+      [:post, "/v1/sender-ids", nil]
+    ], @http.requests.map { |r| [r.method, r.path, r.query] }
+    assert_equal({ value: "ACME", kind: "alphanumeric", countries: ["KE"], use_case: "transactional",
+                   documents: %w[certificate-id signatory-id authorization-id], quote_id: "sq_current" }, @http.last.json)
+  end
+
   def test_lookup_quote_preserves_nullable_evidence_and_freshness
     to = "+254700000001"
     quote = { to: to, country: "KE", price: "4.000000", currency: "KES",

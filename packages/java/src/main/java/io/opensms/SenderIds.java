@@ -42,7 +42,8 @@ public final class SenderIds {
     }
 
     /**
-     * Register a sender ID. May charge a fee, so it is never retried automatically.
+     * Register on a deployment that supports the legacy direct API. Business-profile deployments
+     * require a console business application. Legacy submission may charge a fee and is never retried.
      *
      * @param params the registration.
      * @return the sender ID.

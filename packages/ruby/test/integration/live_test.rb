@@ -141,7 +141,9 @@ class LiveTest < Minitest::Test
     refute_empty attempts
     first = attempts.first
     assert_equal 1, first[:sequence]
-    assert first[:route_name].start_with?("Mock provider (sandbox)"), first[:route_name]
+    assert_equal "opensms", first[:route_id]
+    assert_match(%r{\AKE / \S.*\z}, first[:route_name])
+    assert_empty first.keys & %i[provider provider_id provider_message_id external_message_id]
     assert_equal "delivered", first[:status]
     assert_equal "0.000000", first[:price]
   end

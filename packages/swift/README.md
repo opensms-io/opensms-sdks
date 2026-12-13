@@ -50,7 +50,12 @@ Every method is `async throws`. List methods return `Page<T>` (`items`,
 
 ### messages
 
+Use a key with `messages:write` to preview SMS cost and spendable funds before sending. Sandbox prices are zero. An insufficient-funds quote returns successfully with the funds flag set to false. A preview does not send a message or reserve funds. Monetary fields are decimal strings. The available balance already excludes reserved funds.
+
 ```swift
+let quote = try await opensms.messages.quote(.init(to: "+254712345678", text: "Hi"))
+print(quote.totalAmount, quote.currency, quote.sufficientFunds)
+
 let m = try await opensms.messages.send(.init(
     to: "+254712345678", text: "Hi",
     senderId: "ACME", trafficType: "transactional",
@@ -61,6 +66,8 @@ let page = try await opensms.messages.list(.init(limit: 50, status: "delivered",
 let attempts = try await opensms.messages.attempts(m.id)   // [MessageAttempt]
 let cancelled = try await opensms.messages.cancel(m.id)    // queued or scheduled only, never retried
 ```
+
+Attempts use the compatibility route ID `opensms` and show a country/carrier label such as `KE / All carriers` or `KE / Safaricom`. Route scope and pricing class are separate, with individual source fields. Older responses may omit them.
 
 ### batches
 
@@ -157,14 +164,22 @@ Everything except `list` and `available` needs a live key.
 
 ### senderIds
 
+For a new branded Sender ID, open [Sender IDs in the OpenSMS console](https://opensms.io/app/sender-ids), select a verified business, and submit a business application with its evidence. An approved individual identity can support workspace approval. A custom Sender ID also needs a qualifying business name, company, trademark, or equivalent business authorization.
+
+The API continues to support amendments of eligible rejected legacy Sender IDs. Upload the current certificate, signatory ID and authorization files in the console. Review a fresh fee quote for the exact markets selected for the amendment before submitting their document IDs. The amendment endpoint computes applicable fees and has no `quote_id` field.
+
+A legacy deployment that explicitly supports direct API registration can submit those same three document IDs and the reviewed quote ID. Use one shared market list and call the submission only after the reviewer accepts the totals. Here `reviewFees` is your application's approval callback and the three IDs identify the intended evidence.
+
 ```swift
-let quote = try await opensms.senderIds.quote(countries: ["KE", "NG"])
-let docs = try await opensms.senderIds.listDocuments()   // upload and download are console only
-let sender = try await opensms.senderIds.create(.init(   // may charge a fee, never retried
-    value: "ACME", kind: "alphanumeric", countries: ["KE"],
-    documents: docs.map(\.id), quoteId: quote.quoteId
-))
-try await opensms.senderIds.delete(sender.id)
+let markets = ["KE"]
+let evidence = [certificateId, signatoryId, authorizationId]
+let quote = try await opensms.senderIds.quote(countries: markets)
+if let quoteId = quote.quoteId, reviewFees(quote) {
+    _ = try await opensms.senderIds.create(.init(
+        value: "ACME", kind: "alphanumeric", countries: markets,
+        documents: evidence, useCase: "transactional", quoteId: quoteId
+    ))
+}
 ```
 
 ### suppressions

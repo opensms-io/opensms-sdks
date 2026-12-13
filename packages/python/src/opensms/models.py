@@ -70,7 +70,23 @@ class Message(TypedDict, total=False):
     carrier_id: Optional[str]
     carrier_name: Optional[str]
     destination_source: str
+    route_scope: Optional[str]
+    route_scope_source: str
+    route_class: Optional[str]
+    route_class_source: str
     billing: List[JSONObject]
+
+
+class MessageQuote(TypedDict):
+    encoding: str
+    parts: int
+    currency: str
+    price_per_part: str
+    total_amount: str
+    available_balance: str
+    reserved_balance: str
+    sufficient_funds: bool
+    environment: str
 
 
 class Attempt(TypedDict, total=False):
@@ -80,8 +96,10 @@ class Attempt(TypedDict, total=False):
     route_name: str
     price: Optional[str]
     currency: Optional[str]
-    provider: str
-    provider_message_id: str
+    route_scope: Optional[str]
+    route_scope_source: str
+    route_class: Optional[str]
+    route_class_source: str
     status: str
     error_code: str
     submitted_at: str

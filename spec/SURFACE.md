@@ -112,7 +112,7 @@ sandbox key.
 
 ---
 
-## messages (5)
+## messages (6)
 
 Message object (`internal/messages/http.go` `Message`): `id` uuid, `created_at`,
 `to` E.164, `sender_id` string, `text` string (omitted when empty), `parts` int,
@@ -126,6 +126,7 @@ string|null, `carrier_id|carrier_name` string|null, `destination_source`
 
 | Method | HTTP | Scope | Idem | Retry | Live |
 | --- | --- | --- | --- | --- | --- |
+| `quote(params)` | `POST /v1/messages/quote` -> 200 MessageQuote | messages:write | - | no | 200, 400, 401, 403, 422, 503 |
 | `send(params)` | `POST /v1/messages` -> 201 Message | messages:write | req (<=255) | yes | 201, 400, 401, 403, 409, 422 |
 | `list(params?)` | `GET /v1/messages` -> 200 Page<Message> | messages:read | - | yes | 200, 400 |
 | `get(id)` | `GET /v1/messages/{id}` -> 200 Message | messages:read | - | yes | 200, 400 (`invalid_message_id`), 404 |
@@ -138,16 +139,31 @@ string|null, `carrier_id|carrier_name` string|null, `destination_source`
 `scheduled_at?` RFC 3339, `callback_url?` string, `metadata?` JSON object.
 Sandbox sends always leave as `sender_id` `OPENSMS` and cost `0.000000`.
 
+`quote` accepts `to`, `text`, `sender_id?`, `traffic_type?`, and `scheduled_at?`.
+It returns `encoding`, `parts`, `environment`, `currency`, `price_per_part`,
+`total_amount`, `available_balance`, `reserved_balance` and `sufficient_funds`.
+All money values are decimal strings. Sandbox cost is zero. An estimate with
+insufficient funds still returns 200 and `sufficient_funds: false`.
+Available balance is already spendable after reservations. Quoting uses current
+admission pricing and never sends, charges, or reserves funds.
+
 `list` query: `limit` 1..100 (default 20), `cursor`, `status` (enum above),
 `to` (digits or `+digits` fragment), `country` (uppercase ISO2), `date_from`,
 `date_to` (`YYYY-MM-DD` or RFC 3339; date-only `date_to` is inclusive). Each
 key may appear once (duplicate -> 400).
 
-Attempt: `id` int64, `sequence` int, `route_id` uuid, `route_name` string,
-`price` string|null, `currency` string|null, `provider?`, `provider_message_id?`,
+Attempt: `id` int64, `sequence` int, `route_id` compatibility string `opensms`,
+`route_name` customer country/carrier label such as `KE / All carriers` or
+`KE / Safaricom`, `price` string|null, `currency` string|null,
 `status` `submitting|submission_unknown|submitted|not_accepted|delivered|failed|expired`,
 `error_code?`, `submitted_at`, `dlr_at?`, `submit_latency_ms?` int,
-`dlr_latency_ms?` int.
+`dlr_latency_ms?` int. No supplier identifiers are exposed.
+
+Messages and attempts can also include `route_scope` (`domestic`, `international`,
+`global`, or null), `route_scope_source` (`dispatch_snapshot` or `unknown`),
+`route_class` (`standard`, `premium_global`, or null), and `route_class_source`
+(`dispatch_snapshot`, `historical_route` or `unknown`). Scope and pricing class
+are independent. Older responses can omit all four fields.
 
 `cancel` only succeeds for `queued` or `scheduled` messages
 (`TransitionService.Cancel`); anything else, for example `delivered`, returns
@@ -357,17 +373,26 @@ Document: `id`, `kind` `certificate|signatory-id|authorization`, `filename`,
 | --- | --- | --- | --- | --- | --- |
 | `list({limit?, cursor?})` | `GET /v1/sender-ids` -> 200 Page<SenderId> | sender-ids:read | - | yes | 200, 403 |
 | `get(id)` | `GET /v1/sender-ids/{id}` -> 200 SenderId | sender-ids:read | - | yes | 404 |
-| `create(params)` | `POST /v1/sender-ids` -> 201 SenderId | sender-ids:write | - | **no** | 422 |
+| `create(params)` | `POST /v1/sender-ids` -> 201 SenderId | sender-ids:write | - | **no** | 409, 422 |
 | `update(id, {useCase, countries, documents, sampleMessage?})` | `PATCH /v1/sender-ids/{id}` -> 200 SenderId | sender-ids:write | - | yes | 422 |
 | `delete(id)` | `DELETE /v1/sender-ids/{id}` -> 204 | sender-ids:write | - | yes | 404 |
 | `check({value, country?})` | `GET /v1/sender-ids/check` -> 200 `{valid, available, reserved, reason}` | sender-ids:read | - | yes | 200 |
-| `quote({countries})` | `GET /v1/sender-ids/quote?countries=KE,NG` -> 200 `{quote_id, entries[{country,provider,fee_amount,fee_currency}], totals[{currency,amount}]}` | sender-ids:read | - | yes | 200 |
+| `quote({countries})` | `GET /v1/sender-ids/quote?countries=KE,NG` -> 200 `{quote_id, entries[{country,fee_amount,fee_currency}], totals[{currency,amount}]}` | sender-ids:read | - | yes | 200 |
 | `listDocuments()` | `GET /v1/sender-documents` -> 200 `{items: Document[]}` (no cursor) | sender-ids:read | - | yes | 200 |
 | `listDrafts({limit?, cursor?})` | `GET /v1/sender-id-drafts` -> 200 Page<Draft> | sender-ids:read | - | yes | 200 |
 | `createDraft(params)` | `POST /v1/sender-id-drafts` -> 201 Draft | sender-ids:write | - | no | 201 |
 | `getDraft(id)` | `GET /v1/sender-id-drafts/{id}` -> 200 Draft | sender-ids:read | - | yes | 200 |
 | `updateDraft(id, {version, ...})` | `PATCH /v1/sender-id-drafts/{id}` -> 200 Draft | sender-ids:write | - | yes | 200 |
 | `deleteDraft(id)` | `DELETE /v1/sender-id-drafts/{id}` -> 204 | sender-ids:write | - | yes | 204 |
+
+New registrations in workspaces using business profiles require a console
+business application. A custom sender needs verified business evidence and
+current uploaded certificate, signatory ID and authorization documents.
+Where the deployment still supports legacy API registration, quote the exact
+country set used in the request and obtain explicit acceptance of the quoted
+fees and currencies. Submit the current quote ID when fees apply. A changed
+quote requires fresh review. Eligible legacy amendments can preview fees
+for the same markets, but the amendment request has no quote ID input.
 
 `create` body: `value` (req), `kind` (req), `countries` string[] (req),
 `use_case?`, `sample_message?`, `documents` uuid[] (req; certificate,

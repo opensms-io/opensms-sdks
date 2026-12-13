@@ -241,7 +241,7 @@ func TestLiveConformance(t *testing.T) {
 			t.Fatal("no attempts")
 		}
 		a := as[0]
-		if a.Sequence != 1 || !strings.HasPrefix(a.RouteName, "Mock provider (sandbox)") || a.Status != "delivered" || a.Price != "0.000000" {
+		if a.Sequence != 1 || a.RouteID != "opensms" || !strings.HasPrefix(a.RouteName, "KE / ") || len(a.RouteName) <= len("KE / ") || a.Provider != "" || a.ProviderMessageID != "" || a.Status != "delivered" || a.Price != "0.000000" {
 			t.Fatalf("attempt = %+v", a)
 		}
 	})

@@ -33,8 +33,12 @@ class SenderIds(Resource):
         draft_version: Optional[int] = None,
         quote_id: Optional[str] = None,
     ) -> SenderId:
-        """Register a sender ID. May charge registration fees (see
-        :meth:`quote`), so it is never retried automatically."""
+        """Register a sender ID on a workspace that supports legacy registration.
+
+        Use a business application in the Console if the workspace uses
+        business profiles. Legacy registration can charge fees (see
+        :meth:`quote`) and is never retried automatically.
+        """
         body = prune(
             {
                 "value": value,

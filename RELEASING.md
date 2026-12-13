@@ -34,7 +34,21 @@ and copied to the mirror repo on release, where the version tag is pushed.
 
 Sync a mirror from committed `main` with `scripts/mirror.sh go` (or `swift`, `php`). It replaces
 the mirror's contents with `packages/<lang>` and pushes a commit named after the source revision.
-To release, sync first, then tag the mirror: Go and PHP use `vX.Y.Z`, Swift uses `X.Y.Z`.
+To release, sync first, then tag the mirror. Go and PHP use `vX.Y.Z`, Swift uses `X.Y.Z`.
+
+Before tagging, compare the committed package tree with the candidate mirror
+revision using the read-only parity check. The mirror checkout or bare clone
+must already contain that revision.
+
+```sh
+scripts/check-mirror.sh go /path/to/opensms-go main
+scripts/check-mirror.sh php /path/to/opensms-php main
+scripts/check-mirror.sh swift /path/to/opensms-swift main
+```
+
+Run each mirror's offline tests from the candidate tree. The Go, PHP and Swift
+suites cover SMS price preview, customer-safe attempt labels and route metadata,
+plus legacy sender evidence, matching markets and the reviewed quote ID.
 
 | Mirror | Installs as |
 |---|---|

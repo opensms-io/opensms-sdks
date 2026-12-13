@@ -43,6 +43,102 @@ final class OpensmsTests: XCTestCase {
         }
     }
 
+    func testMessageQuoteUsesOnlyQuoteEndpointAndKeepsInsufficientFunds() async throws {
+        MockURLProtocol.enqueue(
+            StubResponse(json: #"{"encoding":"gsm7","parts":1,"currency":"KES","price_per_part":"0.000000","total_amount":"0.000000","available_balance":"0.000000","reserved_balance":"0.000000","sufficient_funds":true,"environment":"sandbox"}"#),
+            StubResponse(json: #"{"encoding":"ucs2","parts":2,"currency":"KES","price_per_part":"0.650000","total_amount":"1.300000","available_balance":"1.250000","reserved_balance":"2.000000","sufficient_funds":false,"environment":"live"}"#)
+        )
+        let c = try client()
+        let sandbox = try await c.messages.quote(.init(to: "+254700000012", text: "Hi"))
+        XCTAssertEqual(sandbox.environment, "sandbox")
+        XCTAssertEqual(sandbox.totalAmount, "0.000000")
+        XCTAssertEqual(sandbox.encoding, "gsm7")
+        XCTAssertEqual(sandbox.parts, 1)
+        XCTAssertTrue(sandbox.sufficientFunds)
+        let live = try await c.messages.quote(.init(to: "+254700000012", text: "Hello ☀", senderId: "ACME", trafficType: "transactional", scheduledAt: "2027-01-02T12:00:00Z"))
+        XCTAssertEqual(live.environment, "live")
+        XCTAssertEqual(live.encoding, "ucs2")
+        XCTAssertEqual(live.parts, 2)
+        XCTAssertEqual(live.currency, "KES")
+        XCTAssertEqual(live.pricePerPart, "0.650000")
+        XCTAssertEqual(live.totalAmount, "1.300000")
+        XCTAssertEqual(live.availableBalance, "1.250000")
+        XCTAssertEqual(live.reservedBalance, "2.000000")
+        XCTAssertFalse(live.sufficientFunds)
+        let requests = MockURLProtocol.capturedRequests()
+        XCTAssertEqual(requests.count, 2)
+        for req in requests {
+            XCTAssertEqual(req.method, "POST")
+            XCTAssertEqual(req.url.path, "/v1/messages/quote")
+            XCTAssertNil(req.header("Idempotency-Key"))
+        }
+        XCTAssertEqual(try jsonBody(requests[0]) as? [String: String], ["to": "+254700000012", "text": "Hi"])
+        XCTAssertEqual(try jsonBody(requests[1]) as? [String: String], [
+            "to": "+254700000012", "text": "Hello ☀", "sender_id": "ACME",
+            "traffic_type": "transactional", "scheduled_at": "2027-01-02T12:00:00Z"
+        ])
+    }
+
+    func testRouteLabelsAndNullableMetadata() async throws {
+        MockURLProtocol.enqueue(
+            StubResponse(json: #"[{"id":1,"route_id":"opensms","route_name":"KE / All carriers","route_scope":"domestic","route_scope_source":"dispatch_snapshot","route_class":"standard","route_class_source":"dispatch_snapshot"},{"id":2,"route_id":"opensms","route_name":"KE / Safaricom","route_scope":null,"route_scope_source":"unknown","route_class":null,"route_class_source":"unknown"},{"id":3,"route_id":"opensms","route_name":"KE"}]"#),
+            StubResponse(json: #"{"id":"message","route_scope":null,"route_scope_source":"unknown","route_class":"standard","route_class_source":"historical_route"}"#)
+        )
+        let c = try client()
+        let attempts = try await c.messages.attempts("message")
+        XCTAssertEqual(attempts.map(\.routeId), ["opensms", "opensms", "opensms"])
+        XCTAssertEqual(attempts.map(\.routeName), ["KE / All carriers", "KE / Safaricom", "KE"])
+        XCTAssertEqual(attempts[0].routeScope, "domestic")
+        XCTAssertEqual(attempts[0].routeScopeSource, "dispatch_snapshot")
+        XCTAssertEqual(attempts[0].routeClass, "standard")
+        XCTAssertEqual(attempts[0].routeClassSource, "dispatch_snapshot")
+        XCTAssertNil(attempts[1].routeScope)
+        XCTAssertNil(attempts[1].routeClass)
+        XCTAssertEqual(attempts[1].routeScopeSource, "unknown")
+        XCTAssertNil(attempts[2].routeScopeSource)
+        XCTAssertNil(attempts[2].routeClassSource)
+        XCTAssertTrue(attempts.allSatisfy { $0.provider == nil && $0.providerMessageId == nil })
+        let message = try await c.messages.get("message")
+        XCTAssertNil(message.routeScope)
+        XCTAssertEqual(message.routeScopeSource, "unknown")
+        XCTAssertEqual(message.routeClass, "standard")
+        XCTAssertEqual(message.routeClassSource, "historical_route")
+    }
+
+
+    func testLegacySenderEvidenceAndQuoteUseTheSameMarkets() async throws {
+        MockURLProtocol.enqueue(
+            StubResponse(json: #"{"items":[{"id":"cert","kind":"certificate","scan_status":"clean","is_current":true},{"id":"signatory","kind":"signatory-id","scan_status":"clean","is_current":true},{"id":"auth","kind":"authorization","scan_status":"clean","is_current":true}]}"#),
+            StubResponse(json: #"{"quote_id":"sq_fresh","entries":[{"country":"KE","fee_amount":"100.000000","fee_currency":"KES"}],"totals":[{"currency":"KES","amount":"100.000000"}]}"#),
+            StubResponse(status: 201, json: #"{"id":"sender"}"#),
+            StubResponse(json: #"{"id":"sender"}"#)
+        )
+        let c = try client()
+        let markets = ["KE"]
+        let docs = try await c.senderIds.listDocuments()
+        let evidence = try ["certificate", "signatory-id", "authorization"].map { kind in
+            try XCTUnwrap(docs.first { $0.kind == kind && $0.scanStatus == "clean" && $0.isCurrent == true }?.id)
+        }
+        let quote = try await c.senderIds.quote(countries: markets)
+        XCTAssertEqual(quote.totals?.first?.amount, "100.000000")
+        let reviewedQuoteId = try XCTUnwrap(quote.quoteId)
+        let sender = try await c.senderIds.create(.init(value: "ACME", kind: "alphanumeric", countries: markets, documents: evidence, useCase: "transactional", quoteId: reviewedQuoteId))
+        _ = try await c.senderIds.update(sender.id, .init(useCase: "transactional", countries: markets, documents: evidence))
+
+        let requests = MockURLProtocol.capturedRequests()
+        XCTAssertEqual(requests.map(\.method), ["GET", "GET", "POST", "PATCH"])
+        XCTAssertEqual(requests[1].url.query, "countries=KE")
+        let registration = try jsonBody(requests[2])
+        XCTAssertEqual(registration["quote_id"] as? String, "sq_fresh")
+        XCTAssertEqual(registration["countries"] as? [String], markets)
+        XCTAssertEqual(registration["documents"] as? [String], ["cert", "signatory", "auth"])
+        let amendment = try jsonBody(requests[3])
+        XCTAssertNil(amendment["quote_id"])
+        XCTAssertEqual(amendment["countries"] as? [String], markets)
+        XCTAssertEqual(amendment["documents"] as? [String], ["cert", "signatory", "auth"])
+    }
+
+
     func testLookupQuotePreservesNullableEvidenceAndFreshness() async throws {
         MockURLProtocol.enqueue(
             StubResponse(json: #"{"to":"+254700000001","country":"KE","price":"4.000000","currency":"KES","cached":true,"fresh":false,"checked_at":null,"free_repeat_until":null,"available":true}"#),

@@ -46,12 +46,15 @@ Every method takes an optional last argument `{ idempotencyKey?, signal? }`.
 ### messages
 
 ```ts
+const preview = await opensms.messages.quote({ to: '+254712345678', text: 'Hello' });
 const m = await opensms.messages.send({ to: '+254712345678', text: 'Hello' });
 await opensms.messages.list({ limit: 20, status: 'delivered' });
 await opensms.messages.get(m.id);
 await opensms.messages.attempts(m.id);
 await opensms.messages.cancel(m.id); // only queued or scheduled messages
 ```
+
+A price preview uses the same normal-route pricing as admission. It does not send a message or reserve funds. A live estimate can succeed while reporting insufficient funds. The available balance already excludes reservations.
 
 ### batches
 
@@ -138,12 +141,32 @@ await opensms.numbers.createRule(num.id, { match: 'keyword', pattern: 'JOIN', ac
 
 ### sender IDs
 
+Use **Sender IDs** in the console to submit a business application for new registration in a workspace using business profiles. A custom sender requires a verified business name, company, trademark or equivalent business evidence. A verified personal identity can support workspace approval.
+
+On a deployment that still permits legacy API registration, first verify that the workspace has approved business evidence. Upload a current **certificate**, **signatory ID** and **authorization** document in the console, then pass those three uploaded IDs in the order shown below. Have the operator review the quoted fees and currencies explicitly. Use the same selected markets and quote ID in the submission. If the quote changes, fetch and review it again before submitting. Use this example only after confirming that the legacy API is available for the workspace.
+
 ```ts
-await opensms.senderIds.check({ value: 'ACME', country: 'KE' });
-const sid = await opensms.senderIds.create({
-  value: 'ACME', kind: 'alphanumeric', countries: ['KE'], documents: [],
-}); // may charge fees, never retried
+import type { Opensms, SenderIdQuote } from '@opensms/sdk';
+
+async function registerLegacySender(
+  opensms: Opensms,
+  certificateId: string,
+  signatoryId: string,
+  authorizationId: string,
+  confirmFees: (quote: SenderIdQuote) => Promise<boolean>,
+) {
+  const countries = ['KE'];
+  const quote = await opensms.senderIds.quote({ countries });
+  if (!quote.quoteId || !(await confirmFees(quote))) throw new Error('Sender registration fees were not approved.');
+  return opensms.senderIds.create({
+    value: 'ACME', kind: 'alphanumeric', useCase: 'transactional',
+    sampleMessage: 'Your order shipped.', countries,
+    documents: [certificateId, signatoryId, authorizationId], quoteId: quote.quoteId,
+  });
+}
 ```
+
+For an eligible legacy amendment, review the current fee estimate for the amended markets and supply all three evidence IDs. The amendment request does not accept a quote ID.
 
 ### suppressions
 

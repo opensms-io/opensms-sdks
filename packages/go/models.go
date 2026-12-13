@@ -67,6 +67,33 @@ func (p SendMessageParams) MarshalJSON() ([]byte, error) {
 	return json.Marshal(w)
 }
 
+// QuoteMessageParams contains the admission inputs that affect a message quote.
+type QuoteMessageParams struct {
+	To          string
+	Text        string
+	SenderID    string
+	TrafficType string
+	ScheduledAt time.Time
+}
+
+func (p QuoteMessageParams) MarshalJSON() ([]byte, error) {
+	return SendMessageParams{To: p.To, Text: p.Text, SenderID: p.SenderID,
+		TrafficType: p.TrafficType, ScheduledAt: p.ScheduledAt}.MarshalJSON()
+}
+
+// MessageQuote is a read-only estimate of the current SMS charge.
+type MessageQuote struct {
+	Encoding         string `json:"encoding"`
+	Parts            int    `json:"parts"`
+	Currency         string `json:"currency"`
+	PricePerPart     string `json:"price_per_part"`
+	TotalAmount      string `json:"total_amount"`
+	AvailableBalance string `json:"available_balance"`
+	ReservedBalance  string `json:"reserved_balance"`
+	SufficientFunds  bool   `json:"sufficient_funds"`
+	Environment      string `json:"environment"`
+}
+
 // ListMessagesParams filters Messages.List.
 type ListMessagesParams struct {
 	// Limit is the page size (1..100, server default 20).
@@ -115,6 +142,10 @@ type Message struct {
 	CarrierID         string           `json:"carrier_id"`
 	CarrierName       string           `json:"carrier_name"`
 	DestinationSource string           `json:"destination_source"`
+	RouteScope        *string          `json:"route_scope"`
+	RouteScopeSource  *string          `json:"route_scope_source"`
+	RouteClass        *string          `json:"route_class"`
+	RouteClassSource  *string          `json:"route_class_source"`
 	Billing           []map[string]any `json:"billing"`
 }
 
@@ -124,6 +155,10 @@ type Attempt struct {
 	Sequence          int        `json:"sequence"`
 	RouteID           string     `json:"route_id"`
 	RouteName         string     `json:"route_name"`
+	RouteScope        *string    `json:"route_scope"`
+	RouteScopeSource  *string    `json:"route_scope_source"`
+	RouteClass        *string    `json:"route_class"`
+	RouteClassSource  *string    `json:"route_class_source"`
 	Price             string     `json:"price"`
 	Currency          string     `json:"currency"`
 	Provider          string     `json:"provider"`

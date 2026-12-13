@@ -67,7 +67,14 @@ export type MessageStatus = Open<
 >;
 export type TrafficType = Open<'otp' | 'transactional' | 'marketing'>;
 
-export interface Message {
+export interface RouteMetadata {
+  routeScope?: Open<'domestic' | 'international' | 'global'> | null;
+  routeScopeSource?: Open<'unknown' | 'dispatch_snapshot'> | null;
+  routeClass?: Open<'standard' | 'premium_global'> | null;
+  routeClassSource?: Open<'unknown' | 'dispatch_snapshot' | 'historical_route'> | null;
+}
+
+export interface Message extends RouteMetadata {
   id: string;
   createdAt?: string;
   to?: string;
@@ -109,6 +116,20 @@ export interface SendMessageParams {
   metadata?: JsonObject;
 }
 
+export type QuoteMessageParams = Pick<SendMessageParams, 'to' | 'text' | 'senderId' | 'trafficType' | 'scheduledAt'>;
+
+export interface MessageQuote {
+  encoding: Open<'gsm7' | 'ucs2'>;
+  parts: number;
+  currency: string;
+  pricePerPart: string;
+  totalAmount: string;
+  availableBalance: string;
+  reservedBalance: string;
+  sufficientFunds: boolean;
+  environment: Open<'sandbox' | 'live'>;
+}
+
 export interface ListMessagesParams extends ListParams {
   status?: MessageStatus;
   /** Digits or `+digits` fragment. */
@@ -120,14 +141,18 @@ export interface ListMessagesParams extends ListParams {
   dateTo?: DateInput;
 }
 
-export interface Attempt {
+export interface Attempt extends RouteMetadata {
   id: number;
   sequence?: number;
+  /** Compatibility value, currently `opensms`. */
   routeId?: string;
+  /** Customer country and carrier label. */
   routeName?: string;
   price?: string | null;
   currency?: string | null;
+  /** @deprecated Legacy response field, omitted by the current API. */
   provider?: string;
+  /** @deprecated Legacy response field, omitted by the current API. */
   providerMessageId?: string;
   status?: Open<'submitting' | 'submission_unknown' | 'submitted' | 'not_accepted' | 'delivered' | 'failed' | 'expired'>;
   errorCode?: string;

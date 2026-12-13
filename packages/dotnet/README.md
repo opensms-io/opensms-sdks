@@ -52,11 +52,14 @@ Every example below assumes `client` from Usage.
 ### Messages
 
 ```csharp
+var preview = await client.Messages.QuoteAsync(new QuoteMessageParams { To = "+254712345678", Text = "Hello" });
 var page = await client.Messages.ListAsync(new MessageListParams { Limit = 50, Status = "delivered" });
 var one = await client.Messages.GetAsync(message.Id);
 var attempts = await client.Messages.AttemptsAsync(message.Id);
 await client.Messages.CancelAsync(message.Id);   // queued or scheduled only, never retried
 ```
+
+A price preview uses the same normal-route pricing as admission. It does not send a message or reserve funds. A live estimate can succeed while reporting insufficient funds. The available balance already excludes reservations.
 
 ### Batches
 
@@ -163,20 +166,29 @@ await client.Numbers.ReleaseAsync(number.Id);
 
 ### Sender IDs
 
-```csharp
-var check = await client.SenderIds.CheckAsync(new SenderIdCheckParams { Value = "ACME", Country = "KE" });
-var quote = await client.SenderIds.QuoteAsync(new SenderIdQuoteParams { Countries = new[] { "KE", "NG" } });
+Use **Sender IDs** in the console to submit a business application for new registration in a workspace using business profiles. A custom sender requires a verified business name, company, trademark or equivalent business evidence. A verified personal identity can support workspace approval.
 
-var sender = await client.SenderIds.CreateAsync(new CreateSenderIdParams
+On a deployment that still permits legacy API registration, first verify that the workspace has approved business evidence. Upload a current **certificate**, **signatory ID** and **authorization** document in the console, then pass those three uploaded IDs in the order shown below. Have the operator review the quoted fees and currencies explicitly. Use the same selected markets and quote ID in the submission. If the quote changes, fetch and review it again before submitting. Use this example only after confirming that the legacy API is available for the workspace.
+
+```csharp
+static async Task<SenderId> RegisterLegacySenderAsync(
+    OpensmsClient client, string certificateId, string signatoryId, string authorizationId,
+    Func<SenderIdQuote, bool> confirmFees)
 {
-    Value = "ACME", Kind = "alphanumeric", Countries = new[] { "KE" },
-    Documents = new[] { "doc_123" },   // uploaded via the console
-    QuoteId = quote.QuoteId,
-});
+    var countries = new[] { "KE" };
+    var quote = await client.SenderIds.QuoteAsync(new SenderIdQuoteParams { Countries = countries });
+    if (string.IsNullOrEmpty(quote.QuoteId) || !confirmFees(quote))
+        throw new InvalidOperationException("Sender registration fees were not approved.");
+    return await client.SenderIds.CreateAsync(new CreateSenderIdParams
+    {
+        Value = "ACME", Kind = "alphanumeric", UseCase = "transactional",
+        SampleMessage = "Your order shipped.", Countries = countries,
+        Documents = new[] { certificateId, signatoryId, authorizationId }, QuoteId = quote.QuoteId,
+    });
+}
 ```
 
-Document upload and download are console only. `CreateAsync`, `CreateDraftAsync` and the
-suppression writes below may charge fees or bypass review, so they are never auto-retried.
+For an eligible legacy amendment, review the current fee estimate for the amended markets and supply all three evidence IDs. The amendment request does not accept a quote ID.
 
 ### Suppressions
 

@@ -242,7 +242,9 @@ class LiveConformanceTest {
         assertFalse(attempts.isEmpty());
         MessageAttempt a = attempts.get(0);
         assertEquals(1, a.sequence);
-        assertTrue(a.routeName.startsWith("Mock provider (sandbox)"), a.routeName);
+        assertEquals("opensms", a.routeId);
+        assertNotNull(a.routeName);
+        assertTrue(a.routeName.matches("[A-Z]{2} / .+"), a.routeName);
         assertEquals("delivered", a.status);
         assertEquals("0.000000", a.price);
     }

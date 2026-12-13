@@ -55,6 +55,14 @@ construction, before any request.
 
 ### Messages
 
+Preview SMS price and available funds without submitting or reserving funds. Amounts are decimal strings and insufficient funds is a successful estimate with `sufficient_funds` false. Review the result before submitting a separate send request.
+
+```php
+$estimate = $opensms->messages->quote(['to' => '+254712345678', 'text' => 'Your order shipped']);
+```
+
+Delivery attempts use the compatibility route ID `opensms` and customer-safe country/carrier labels. Route scope and pricing class, when supplied, describe different properties. Attempt prices are snapshots and should not be added up as charges.
+
 ```php
 $opensms->messages->send(['to' => '+254712345678', 'text' => 'Hello', 'sender_id' => 'ACME']);
 $opensms->messages->list(['status' => 'delivered', 'country' => 'KE']);
@@ -159,16 +167,28 @@ $opensms->numbers->release($number['id']);
 
 ### Sender IDs
 
+Start a new custom sender registration in [the OpenSMS console](https://opensms.io/app/sender-ids) if your workspace uses business profiles. Submit a sender business application using approved evidence. A personal workspace approval can enable shared-sender SMS but cannot authorize a custom sender name.
+
+Use this API example only when OpenSMS has enabled legacy registration for your verified business workspace. Collect the current `certificate`, `signatory-id`, and `authorization` document IDs uploaded in the same workspace. Have the owner review the quote entries and totals and explicitly confirm the fees in the review callback before submitting. Quote and submit the same markets. If the quote has changed, fetch a new one and confirm again. Registration can charge fees.
+
+<!-- legacy-sender-registration -->
 ```php
-$opensms->senderIds->check(['value' => 'ACME', 'country' => 'KE']);
-$sender = $opensms->senderIds->create([
-    'value' => 'ACME', 'kind' => 'alphanumeric', 'countries' => ['KE'],
-    'use_case' => 'transactional', 'documents' => $documentIds,
-]);
-$opensms->senderIds->createDraft(['source' => 'application', 'value' => 'ACME', 'kind' => 'alphanumeric']);
+function registerLegacySender($opensms, array $countries, string $certificateId,
+                              string $signatoryId, string $authorizationId, callable $reviewFees): ?array {
+    $quote = $opensms->senderIds->quote(['countries' => $countries]);
+    $quoteId = $quote['quote_id'];
+    if (!$reviewFees($quote)) {
+        return null;
+    }
+    return $opensms->senderIds->create([
+        'value' => 'ACME', 'kind' => 'alphanumeric', 'use_case' => 'transactional',
+        'countries' => $countries, 'documents' => [$certificateId, $signatoryId, $authorizationId],
+        'quote_id' => $quoteId,
+    ]);
+}
 ```
 
-Document upload and download are console-only and not in the SDK.
+For amendments to a rejected legacy sender, use the update operation with current evidence. The amendment request does not accept a quote ID.
 
 ### Suppressions
 

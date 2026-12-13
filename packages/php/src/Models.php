@@ -40,12 +40,16 @@ final class Models
     // ---- Request field specs (wire name => kind) ----
 
     /** @var array<string, string> */
-    public const MESSAGE_SEND = [
+    public const MESSAGE_QUOTE = [
         'to' => self::SCALAR,
         'text' => self::SCALAR,
         'sender_id' => self::SCALAR,
         'traffic_type' => self::SCALAR,
         'scheduled_at' => self::DATETIME,
+    ];
+
+    /** @var array<string, string> */
+    public const MESSAGE_SEND = self::MESSAGE_QUOTE + [
         'callback_url' => self::SCALAR,
         'metadata' => self::OBJECT,
     ];

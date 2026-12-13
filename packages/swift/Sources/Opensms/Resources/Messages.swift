@@ -48,6 +48,62 @@ public struct SendMessageParams {
     }
 }
 
+/// Parameters for a read-only SMS price preview.
+public struct MessageQuoteParams {
+    public var to: String
+    public var text: String
+    public var senderId: String?
+    public var trafficType: String?
+    public var scheduledAt: DateTimeInput?
+
+    public init(to: String, text: String, senderId: String? = nil, trafficType: String? = nil, scheduledAt: DateTimeInput? = nil) {
+        self.to = to
+        self.text = text
+        self.senderId = senderId
+        self.trafficType = trafficType
+        self.scheduledAt = scheduledAt
+    }
+
+    var body: RequestBody {
+        .json([
+            ("to", .string(to)),
+            ("text", .string(text)),
+            ("sender_id", senderId.json),
+            ("traffic_type", trafficType.json),
+            ("scheduled_at", scheduledAt.json)
+        ])
+    }
+}
+
+/// Current SMS pricing and funds. A quote does not reserve funds or send.
+public struct MessageQuote: Decodable {
+    public let encoding: String
+    public let parts: Int
+    public let currency: String
+    /// Estimated price per part, as a decimal string.
+    public let pricePerPart: String
+    /// Estimated total, as a decimal string.
+    public let totalAmount: String
+    /// Spendable funds as a decimal string, already excluding reservations.
+    public let availableBalance: String
+    /// Funds already held for other operations, as a decimal string.
+    public let reservedBalance: String
+    public let sufficientFunds: Bool
+    public let environment: String
+
+    enum CodingKeys: String, CodingKey {
+        case encoding
+        case parts
+        case currency
+        case pricePerPart = "price_per_part"
+        case totalAmount = "total_amount"
+        case availableBalance = "available_balance"
+        case reservedBalance = "reserved_balance"
+        case sufficientFunds = "sufficient_funds"
+        case environment
+    }
+}
+
 /// Parameters for ``Messages/list(_:)``.
 public struct ListMessagesParams: CursorParams {
     /// 1 to 100, default 20.
@@ -90,6 +146,11 @@ public final class Messages {
     /// Send one SMS. An Idempotency-Key is generated when not given and reused on retries.
     public func send(_ params: SendMessageParams, idempotencyKey: String? = nil) async throws -> Message {
         try await http.request("POST", "/v1/messages", body: params.body, idempotencyKey: idempotency(idempotencyKey))
+    }
+
+    /// Estimate current SMS pricing without sending or reserving funds.
+    public func quote(_ params: MessageQuoteParams) async throws -> MessageQuote {
+        try await http.request("POST", "/v1/messages/quote", body: params.body)
     }
 
     /// List messages, newest first.

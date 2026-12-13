@@ -22,7 +22,9 @@ module Opensms
         http_get(path("/v1/sender-ids", id!(id)))
       end
 
-      # Register a sender ID. May charge fees, so it is never auto-retried.
+      # Register a sender ID on a workspace that supports legacy registration.
+      # Use a Console business application if the workspace uses business profiles.
+      # Legacy registration can charge fees and is never auto-retried.
       # POST /v1/sender-ids -> 201 SenderId.
       #
       # @param params [Hash] :value, :kind, :countries, :documents (required),

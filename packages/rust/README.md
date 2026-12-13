@@ -61,9 +61,14 @@ variant that takes `&RequestOptions`.
 
 ### messages
 
+Use a key with `messages:write` to preview SMS cost and spendable funds before sending. Sandbox prices are zero. An insufficient-funds quote returns successfully with the funds flag set to false. A preview does not send a message or reserve funds. Monetary fields are decimal strings. The available balance already excludes reserved funds.
+
 ```rust,no_run
 # async fn demo(client: &opensms::Client) -> Result<(), opensms::OpensmsError> {
-use opensms::{ListMessages, RequestOptions, SendMessage};
+use opensms::{ListMessages, MessageQuoteParams, RequestOptions, SendMessage};
+
+let quote = client.messages().quote(&MessageQuoteParams::new("+254712345678", "Hi")).await?;
+println!("{} {} {}", quote.total_amount, quote.currency, quote.sufficient_funds);
 
 let m = client.messages().send(&SendMessage::new("+254712345678", "Your order has shipped")).await?;
 client.messages().send_with(
@@ -76,6 +81,8 @@ client.messages().cancel(&m.id).await?;   // queued or scheduled only, never ret
 # Ok(())
 # }
 ```
+
+Attempts use the compatibility route ID `opensms` and show a country/carrier label such as `KE / All carriers` or `KE / Safaricom`. Route scope and pricing class are separate, with individual source fields. Older responses may omit them.
 
 ### batches
 
@@ -216,19 +223,31 @@ client.numbers().release(&number.id).await?;
 
 ### sender_ids
 
-```rust,no_run
-# async fn demo(client: &opensms::Client) -> Result<(), opensms::OpensmsError> {
-use opensms::{CheckSenderId, CreateSenderId};
+For a new branded Sender ID, open [Sender IDs in the OpenSMS console](https://opensms.io/app/sender-ids), select a verified business, and submit a business application with its evidence. An approved individual identity can support workspace approval. A custom Sender ID also needs a qualifying business name, company, trademark, or equivalent business authorization.
 
-client.sender_ids().check(&CheckSenderId { value: "ACME".into(), country: Some("KE".into()) }).await?;
-let sender = client.sender_ids().create(&CreateSenderId {   // never retried: may charge fees
-    value: "ACME".into(),
-    kind: "alphanumeric".into(),
-    countries: vec!["KE".into()],
-    documents: vec![],
-    ..Default::default()
-}).await?;
-client.sender_ids().get(&sender.id).await?;
+The API continues to support amendments of eligible rejected legacy Sender IDs. Upload the current certificate, signatory ID and authorization files in the console. Review a fresh fee quote for the exact markets selected for the amendment before submitting their document IDs. The amendment endpoint computes applicable fees and has no `quote_id` field.
+
+A legacy deployment that explicitly supports direct API registration can submit those same three document IDs and the reviewed quote ID. Use one shared market list and call the submission only after the reviewer accepts the totals. Here `review_fees` is your application's approval callback and the three IDs identify the intended evidence.
+
+```rust,no_run
+# async fn demo(client: &opensms::Client, certificate_id: String, signatory_id: String, authorization_id: String, review_fees: impl Fn(&opensms::SenderIdQuote) -> bool) -> Result<(), opensms::OpensmsError> {
+use opensms::{CreateSenderId, QuoteSenderId};
+
+let markets = vec!["KE".to_string()];
+let quote = client.sender_ids().quote(&QuoteSenderId { countries: markets.clone() }).await?;
+if review_fees(&quote) {
+    if let Some(quote_id) = quote.quote_id {
+        client.sender_ids().create(&CreateSenderId {
+            value: "ACME".into(),
+            kind: "alphanumeric".into(),
+            countries: markets,
+            documents: vec![certificate_id, signatory_id, authorization_id],
+            use_case: Some("transactional".into()),
+            quote_id: Some(quote_id),
+            ..Default::default()
+        }).await?;
+    }
+}
 # Ok(())
 # }
 ```

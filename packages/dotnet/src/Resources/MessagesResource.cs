@@ -13,6 +13,13 @@ namespace Opensms
 
         internal MessagesResource(ApiTransport transport) => _t = transport;
 
+        /// <summary>Estimate the current SMS charge without sending or reserving funds.</summary>
+        public Task<MessageQuote> QuoteAsync(QuoteMessageParams parameters, CancellationToken ct = default)
+            => _t.SendAsync<MessageQuote>(new ApiRequest(HttpMethod.Post, "/v1/messages/quote")
+            {
+                JsonBody = Check.NotNull(parameters, nameof(parameters)),
+            }, ct);
+
         /// <summary>Send one SMS (<c>POST /v1/messages</c>). Sends an Idempotency-Key, so retries are safe.</summary>
         public Task<Message> SendAsync(SendMessageParams parameters, RequestOptions? options = null, CancellationToken ct = default)
             => _t.SendAsync<Message>(new ApiRequest(HttpMethod.Post, "/v1/messages")
@@ -39,7 +46,7 @@ namespace Opensms
         public Task<Message> GetAsync(string id, CancellationToken ct = default)
             => _t.SendAsync<Message>(new ApiRequest(HttpMethod.Get, "/v1/messages/" + Wire.Seg(id, nameof(id))), ct);
 
-        /// <summary>Provider submission attempts for a message (<c>GET /v1/messages/{id}/attempts</c>).</summary>
+        /// <summary>Customer-visible submission attempts for a message (<c>GET /v1/messages/{id}/attempts</c>).</summary>
         public Task<List<Attempt>> AttemptsAsync(string id, CancellationToken ct = default)
             => _t.SendAsync<List<Attempt>>(new ApiRequest(HttpMethod.Get, "/v1/messages/" + Wire.Seg(id, nameof(id)) + "/attempts"), ct);
 

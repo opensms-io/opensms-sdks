@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import json
 import re
+from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any, Dict, List, Optional, Union
 from urllib.parse import parse_qs, urlsplit
 
@@ -98,6 +100,80 @@ def query_of(req: TransportRequest) -> Dict[str, List[str]]:
 
 
 MESSAGE = {"id": "7f1c1d2e-0000-4000-8000-000000000001", "status": "queued", "price": "0.000000"}
+
+
+def test_message_quote_preserves_zero_sandbox_price_and_insufficient_live_funds():
+    sandbox = {
+        "encoding": "gsm7", "parts": 1, "currency": "KES", "price_per_part": "0.000000",
+        "total_amount": "0.000000", "available_balance": "0.000000", "reserved_balance": "0.000000",
+        "sufficient_funds": True, "environment": "sandbox",
+    }
+    live = {
+        **sandbox, "encoding": "ucs2", "parts": 2, "price_per_part": "0.750000",
+        "total_amount": "1.500000", "available_balance": "0.700000", "reserved_balance": "0.050000",
+        "sufficient_funds": False, "environment": "live",
+    }
+    client, t, _ = make(resp(200, sandbox), resp(200, live))
+    to = "+254700000012"
+    assert client.messages.quote(to=to, text="hello") == sandbox
+    schedule = datetime(2030, 1, 2, 12, tzinfo=timezone.utc)
+    result = client.messages.quote(
+        to=to, text="Habari 你好", sender_id="ACME", traffic_type="transactional", scheduled_at=schedule,
+    )
+    assert result == live and result["sufficient_funds"] is False
+    assert [(req.method, req.url) for req in t.requests] == [
+        ("POST", "http://host/v1/messages/quote"), ("POST", "http://host/v1/messages/quote"),
+    ]
+    assert [body_of(req) for req in t.requests] == [
+        {"to": to, "text": "hello"},
+        {"to": to, "text": "Habari 你好", "sender_id": "ACME", "traffic_type": "transactional",
+         "scheduled_at": "2030-01-02T12:00:00Z"},
+    ]
+    assert all(header(req, "Idempotency-Key") is None for req in t.requests)
+
+
+def test_customer_attempts_preserve_sanitized_labels_and_route_metadata():
+    base = {"route_id": "opensms", "status": "delivered", "submitted_at": "2030-01-02T12:00:00Z"}
+    attempts = [
+        {**base, "id": 1, "sequence": 1, "route_name": "KE / All carriers", "route_scope": None,
+         "route_scope_source": "unknown", "route_class": None, "route_class_source": "unknown",
+         "price": None, "currency": None},
+        {**base, "id": 2, "sequence": 2, "route_name": "KE / Safaricom", "route_scope": "domestic",
+         "route_scope_source": "dispatch_snapshot", "route_class": "standard", "route_class_source": "historical_route",
+         "price": "0.000000", "currency": "KES"},
+        {**base, "id": 3, "sequence": 3, "route_name": "KE / All carriers", "price": "0.000000", "currency": "KES"},
+    ]
+    client, t, _ = make(resp(200, attempts))
+    assert client.messages.attempts("a/b") == attempts
+    assert t.last.url == "http://host/v1/messages/a%2Fb/attempts"
+    assert all({"provider", "provider_message_id"}.isdisjoint(attempt) for attempt in attempts)
+
+
+def test_readme_legacy_sender_reviews_current_quote_for_exact_markets_and_evidence():
+    readme = (Path(__file__).resolve().parents[1] / "README.md").read_text(encoding="utf-8")
+    example = re.search(r"<!-- legacy-sender-registration -->\n```python\n(.*?)\n```", readme, re.S)
+    assert example is not None
+    scope: Dict[str, Any] = {}
+    exec(example.group(1), scope)
+    register = scope["register_legacy_sender"]
+    initial = {"quote_id": "sq_initial", "entries": [{"country": "KE"}], "totals": [{"currency": "KES", "amount": "10"}]}
+    latest = {**initial, "quote_id": "sq_current", "totals": [{"currency": "KES", "amount": "11"}]}
+    client, t, _ = make(resp(200, initial), resp(200, latest), resp(201, {"id": "sender"}))
+    args = (client, ["KE"], "certificate-id", "signatory-id", "authorization-id")
+    reviewed = []
+    assert register(*args, lambda quote: reviewed.append(quote) or False) is None
+    assert len(t.requests) == 1
+    assert register(*args, lambda quote: reviewed.append(quote) or True) == {"id": "sender"}
+    assert reviewed == [initial, latest]
+    assert [(req.method, req.url) for req in t.requests] == [
+        ("GET", "http://host/v1/sender-ids/quote?countries=KE"),
+        ("GET", "http://host/v1/sender-ids/quote?countries=KE"),
+        ("POST", "http://host/v1/sender-ids"),
+    ]
+    assert body_of(t.last) == {
+        "value": "ACME", "kind": "alphanumeric", "countries": ["KE"], "use_case": "transactional",
+        "documents": ["certificate-id", "signatory-id", "authorization-id"], "quote_id": "sq_current",
+    }
 
 
 # 1. Header injection

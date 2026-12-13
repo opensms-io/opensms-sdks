@@ -44,6 +44,10 @@ public final class Message {
     public String carrierName;
     /** prefix, hlr or unknown. */
     public String destinationSource;
+    public String routeScope;
+    public String routeScopeSource;
+    public String routeClass;
+    public String routeClassSource;
     /** Billing lines (present on get and list, absent on send). */
     public List<Map<String, Object>> billing;
 }

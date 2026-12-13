@@ -110,7 +110,7 @@ public final class SenderIds {
         try await http.request("GET", "/v1/sender-ids/\(try idSeg(id))")
     }
 
-    /// Register a sender ID. May charge fees (see ``quote(countries:)``), so it is never retried.
+    /// Register on a deployment that supports the legacy direct API. On current business-profile deployments, use a business application in the OpenSMS console. Legacy submission may charge fees and is never retried.
     public func create(_ params: CreateSenderIdParams) async throws -> SenderId {
         let body = RequestBody.json([
             ("value", .string(params.value)),

@@ -3,7 +3,10 @@
 use super::{idem, seg};
 use crate::error::Result;
 use crate::http::{Body, HttpClient, Idem};
-use crate::models::{Attempt, ListMessages, Message, Page, RequestOptions, SendMessage};
+use crate::models::{
+    Attempt, ListMessages, Message, MessageQuote, MessageQuoteParams, Page, RequestOptions,
+    SendMessage,
+};
 use crate::util::query;
 
 /// Accessed as `client.messages()`.
@@ -26,6 +29,13 @@ impl Messages {
     pub async fn send_with(&self, params: &SendMessage, opts: &RequestOptions) -> Result<Message> {
         self.http
             .send("POST", "/v1/messages", params, idem(opts))
+            .await
+    }
+
+    /// Estimate current SMS pricing without sending or reserving funds.
+    pub async fn quote(&self, params: &MessageQuoteParams) -> Result<MessageQuote> {
+        self.http
+            .send("POST", "/v1/messages/quote", params, Idem::None)
             .await
     }
 

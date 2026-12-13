@@ -7,8 +7,17 @@ module Opensms
     # The +messages+ resource: send, list, inspect and cancel SMS. Accessed as
     # +client.messages+.
     class Messages < Base
-      SEND_FIELDS = %i[to text sender_id traffic_type scheduled_at callback_url metadata].freeze
+      QUOTE_FIELDS = %i[to text sender_id traffic_type scheduled_at].freeze
+      SEND_FIELDS = (QUOTE_FIELDS + %i[callback_url metadata]).freeze
       LIST_FIELDS = %i[limit cursor status to country date_from date_to].freeze
+
+      # Preview SMS cost and available funds without sending or reserving funds.
+      # @param params [Hash] :to, :text, :sender_id, :traffic_type, :scheduled_at
+      # @return [Hash] Estimate with decimal strings and a :sufficient_funds boolean
+      def quote(params = nil, **kwargs)
+        body = Models.build(merge(params, kwargs), QUOTE_FIELDS, required: %i[to text], times: %i[scheduled_at])
+        @transport.request(:post, "/v1/messages/quote", body: body)
+      end
 
       # Send one SMS. POST /v1/messages -> 201 Message.
       #

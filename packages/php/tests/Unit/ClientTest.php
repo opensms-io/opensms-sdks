@@ -48,6 +48,94 @@ final class ClientTest extends TestCase
         return $extra + ['id' => '11111111-1111-4111-8111-111111111111', 'to' => '+254700000012', 'status' => 'queued'];
     }
 
+    public function testMessageQuotePreservesZeroSandboxCostAndInsufficientLiveFunds(): void
+    {
+        $sandbox = ['encoding' => 'gsm7', 'parts' => 1, 'currency' => 'KES', 'price_per_part' => '0.000000',
+            'total_amount' => '0.000000', 'available_balance' => '0.000000', 'reserved_balance' => '0.000000',
+            'sufficient_funds' => true, 'environment' => 'sandbox'];
+        $live = array_replace($sandbox, ['encoding' => 'ucs2', 'parts' => 2, 'price_per_part' => '0.750000',
+            'total_amount' => '1.500000', 'available_balance' => '0.700000', 'reserved_balance' => '0.050000',
+            'sufficient_funds' => false, 'environment' => 'live']);
+        $client = $this->client([MockHandler::json(200, $sandbox), MockHandler::json(200, $live)]);
+        $to = '+254700000012';
+        $this->assertSame($sandbox, $client->messages->quote(['to' => $to, 'text' => 'Hello']));
+        $result = $client->messages->quote([
+            'to' => $to, 'text' => 'Habari 你好', 'senderId' => 'ACME', 'trafficType' => 'transactional',
+            'scheduledAt' => new DateTimeImmutable('2030-01-02T15:00:00+03:00'),
+        ]);
+        $this->assertSame($live, $result);
+        $this->assertFalse($result['sufficient_funds']);
+        $this->assertCount(2, $this->mock->requests);
+        $bodies = [];
+        foreach ($this->mock->requests as $request) {
+            $this->assertSame('POST', $request['method']);
+            $this->assertSame('http://mock.test/v1/messages/quote', $request['url']);
+            $this->assertArrayNotHasKey('idempotency-key', array_change_key_case($request['headers']));
+            $bodies[] = json_decode($request['body'], true, 512, JSON_THROW_ON_ERROR);
+        }
+        $this->assertSame([
+            ['to' => $to, 'text' => 'Hello'],
+            ['to' => $to, 'text' => 'Habari 你好', 'sender_id' => 'ACME', 'traffic_type' => 'transactional',
+             'scheduled_at' => '2030-01-02T12:00:00Z'],
+        ], $bodies);
+    }
+
+    public function testCustomerAttemptsPreserveSanitizedLabelsAndRouteMetadata(): void
+    {
+        $base = ['route_id' => 'opensms', 'status' => 'delivered', 'submitted_at' => '2030-01-02T12:00:00Z'];
+        $attempts = [
+            $base + ['id' => 1, 'sequence' => 1, 'route_name' => 'KE / All carriers', 'route_scope' => null,
+                'route_scope_source' => 'unknown', 'route_class' => null, 'route_class_source' => 'unknown',
+                'price' => null, 'currency' => null],
+            $base + ['id' => 2, 'sequence' => 2, 'route_name' => 'KE / Safaricom', 'route_scope' => 'domestic',
+                'route_scope_source' => 'dispatch_snapshot', 'route_class' => 'standard',
+                'route_class_source' => 'historical_route', 'price' => '0.000000', 'currency' => 'KES'],
+            $base + ['id' => 3, 'sequence' => 3, 'route_name' => 'KE / All carriers', 'price' => '0.000000', 'currency' => 'KES'],
+        ];
+        $client = $this->client([MockHandler::json(200, $attempts)]);
+        $decoded = $client->messages->attempts('a/b');
+        $this->assertSame($attempts, $decoded);
+        $this->assertSame('http://mock.test/v1/messages/a%2Fb/attempts', $this->mock->last()['url']);
+        foreach ($decoded as $attempt) {
+            $this->assertArrayNotHasKey('provider', $attempt);
+            $this->assertArrayNotHasKey('provider_message_id', $attempt);
+        }
+    }
+
+    public function testReadmeLegacySenderReviewsCurrentQuoteForExactMarketsAndEvidence(): void
+    {
+        $readme = file_get_contents(dirname(__DIR__, 2) . '/README.md');
+        $this->assertSame(1, preg_match('/<!-- legacy-sender-registration -->\R```php\R(.*?)\R```/s', $readme, $example));
+        eval($example[1]);
+        $initial = ['quote_id' => 'sq_initial', 'entries' => [['country' => 'KE']], 'totals' => [['currency' => 'KES', 'amount' => '10']]];
+        $latest = array_replace($initial, ['quote_id' => 'sq_current', 'totals' => [['currency' => 'KES', 'amount' => '11']]]);
+        $client = $this->client([MockHandler::json(200, $initial), MockHandler::json(200, $latest), MockHandler::json(201, ['id' => 'sender'])]);
+        $args = [$client, ['KE'], 'certificate-id', 'signatory-id', 'authorization-id'];
+        $reviewed = [];
+        $decline = static function (array $quote) use (&$reviewed): bool {
+            $reviewed[] = $quote;
+            return false;
+        };
+        $accept = static function (array $quote) use (&$reviewed): bool {
+            $reviewed[] = $quote;
+            return true;
+        };
+        $this->assertNull(\registerLegacySender(...[...$args, $decline]));
+        $this->assertCount(1, $this->mock->requests);
+        $this->assertSame(['id' => 'sender'], \registerLegacySender(...[...$args, $accept]));
+        $this->assertSame([$initial, $latest], $reviewed);
+        $this->assertSame([
+            ['GET', 'http://mock.test/v1/sender-ids/quote?countries=KE'],
+            ['GET', 'http://mock.test/v1/sender-ids/quote?countries=KE'],
+            ['POST', 'http://mock.test/v1/sender-ids'],
+        ], array_map(static fn ($r) => [$r['method'], $r['url']], $this->mock->requests));
+        $submitted = json_decode($this->mock->last()['body'], true, 512, JSON_THROW_ON_ERROR);
+        $this->assertEquals([
+            'value' => 'ACME', 'kind' => 'alphanumeric', 'countries' => ['KE'], 'use_case' => 'transactional',
+            'documents' => ['certificate-id', 'signatory-id', 'authorization-id'], 'quote_id' => 'sq_current',
+        ], $submitted);
+    }
+
     private function catchError(callable $fn): OpensmsException
     {
         try {

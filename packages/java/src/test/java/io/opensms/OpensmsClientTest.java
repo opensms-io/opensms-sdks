@@ -38,6 +38,121 @@ class OpensmsClientTest {
     }
 
     @Test
+    void messageQuoteUsesOnlyQuoteEndpointAndKeepsInsufficientFunds() throws IOException {
+        MockTransport mock = new MockTransport()
+                .reply(200, """
+                    {"encoding":"gsm7","parts":1,"currency":"KES","price_per_part":"0.000000","total_amount":"0.000000","available_balance":"0.000000","reserved_balance":"0.000000","sufficient_funds":true,"environment":"sandbox"}
+                    """)
+                .reply(200, """
+                    {"encoding":"ucs2","parts":2,"currency":"KES","price_per_part":"0.650000","total_amount":"1.300000","available_balance":"1.250000","reserved_balance":"2.000000","sufficient_funds":false,"environment":"live"}
+                    """);
+        Messages messages = mock.client().messages();
+        String to = "+254700000012";
+        var sandbox = messages.quote(new MessageQuoteParams(to, "Hi"));
+        assertEquals("sandbox", sandbox.environment);
+        assertEquals("0.000000", sandbox.totalAmount);
+        assertEquals("gsm7", sandbox.encoding);
+        assertEquals(1, sandbox.parts);
+        assertTrue(sandbox.sufficientFunds);
+        var live = messages.quote(new MessageQuoteParams(to, "Hello ☀")
+                .senderId("ACME").trafficType("transactional").scheduledAt("2027-01-02T12:00:00Z"));
+        assertEquals("live", live.environment);
+        assertEquals("ucs2", live.encoding);
+        assertEquals(2, live.parts);
+        assertEquals("KES", live.currency);
+        assertEquals("0.650000", live.pricePerPart);
+        assertEquals("1.300000", live.totalAmount);
+        assertEquals("1.250000", live.availableBalance);
+        assertEquals("2.000000", live.reservedBalance);
+        assertFalse(live.sufficientFunds);
+        assertEquals(2, mock.requests.size());
+        for (var req : mock.requests) {
+            assertEquals("POST", req.method());
+            assertEquals("/v1/messages/quote", req.uri().getPath());
+            assertNull(req.header("Idempotency-Key"));
+        }
+        assertEquals(json("""
+                {"to":"+254700000012","text":"Hi"}
+                """), json(MockTransport.body(mock.requests.get(0))));
+        assertEquals(json("""
+                {"to":"+254700000012","text":"Hello ☀","sender_id":"ACME","traffic_type":"transactional","scheduled_at":"2027-01-02T12:00:00Z"}
+                """), json(MockTransport.body(mock.requests.get(1))));
+    }
+
+    @Test
+    void routeLabelsAndNullableMetadata() {
+        MockTransport mock = new MockTransport()
+                .reply(200, """
+                    [{"id":1,"route_id":"opensms","route_name":"KE / All carriers","route_scope":"domestic","route_scope_source":"dispatch_snapshot","route_class":"standard","route_class_source":"dispatch_snapshot"},
+                     {"id":2,"route_id":"opensms","route_name":"KE / Safaricom","route_scope":null,"route_scope_source":"unknown","route_class":null,"route_class_source":"unknown"},
+                     {"id":3,"route_id":"opensms","route_name":"KE"}]
+                    """)
+                .reply(200, """
+                    {"id":"message","route_scope":null,"route_scope_source":"unknown","route_class":"standard","route_class_source":"historical_route"}
+                    """);
+        Messages messages = mock.client().messages();
+        var attempts = messages.attempts("message");
+        assertTrue(attempts.stream().allMatch(a -> "opensms".equals(a.routeId) && a.provider == null && a.providerMessageId == null));
+        assertEquals(List.of("KE / All carriers", "KE / Safaricom", "KE"), attempts.stream().map(a -> a.routeName).toList());
+        assertEquals("domestic", attempts.get(0).routeScope);
+        assertEquals("dispatch_snapshot", attempts.get(0).routeScopeSource);
+        assertEquals("standard", attempts.get(0).routeClass);
+        assertEquals("dispatch_snapshot", attempts.get(0).routeClassSource);
+        assertNull(attempts.get(1).routeScope);
+        assertNull(attempts.get(1).routeClass);
+        assertEquals("unknown", attempts.get(1).routeScopeSource);
+        assertNull(attempts.get(2).routeScopeSource);
+        assertNull(attempts.get(2).routeClassSource);
+        var message = messages.get("message");
+        assertNull(message.routeScope);
+        assertEquals("unknown", message.routeScopeSource);
+        assertEquals("standard", message.routeClass);
+        assertEquals("historical_route", message.routeClassSource);
+    }
+
+
+    @Test
+    void legacySenderEvidenceAndQuoteUseTheSameMarkets() throws IOException {
+        MockTransport mock = new MockTransport()
+                .reply(200, """
+                    {"items":[
+                      {"id":"cert","kind":"certificate","scan_status":"clean","is_current":true},
+                      {"id":"signatory","kind":"signatory-id","scan_status":"clean","is_current":true},
+                      {"id":"auth","kind":"authorization","scan_status":"clean","is_current":true}]}
+                    """)
+                .reply(200, """
+                    {"quote_id":"sq_fresh","entries":[{"country":"KE","fee_amount":"100.000000","fee_currency":"KES"}],
+                     "totals":[{"currency":"KES","amount":"100.000000"}]}
+                    """)
+                .reply(201, "{\"id\":\"sender\"}")
+                .reply(200, "{\"id\":\"sender\"}");
+        SenderIds senders = mock.client().senderIds();
+        List<String> markets = List.of("KE");
+        var docs = senders.listDocuments();
+        List<String> evidence = List.of("certificate", "signatory-id", "authorization").stream()
+                .map(kind -> docs.stream().filter(doc -> kind.equals(doc.kind) && "clean".equals(doc.scanStatus)
+                        && Boolean.TRUE.equals(doc.isCurrent)).findFirst().orElseThrow().id)
+                .toList();
+        var quote = senders.quote(markets);
+        assertEquals("100.000000", quote.totals.get(0).amount);
+        var sender = senders.create(new SenderIdCreateParams("ACME", "alphanumeric", markets, evidence)
+                .useCase("transactional").quoteId(quote.quoteId));
+        senders.update(sender.id, new SenderIdUpdateParams("transactional", markets, evidence));
+
+        assertEquals(List.of("GET", "GET", "POST", "PATCH"), mock.requests.stream().map(r -> r.method()).toList());
+        assertEquals("countries=KE", mock.requests.get(1).uri().getRawQuery());
+        JsonNode registration = json(MockTransport.body(mock.requests.get(2)));
+        assertEquals("sq_fresh", registration.get("quote_id").textValue());
+        assertEquals(json("[\"KE\"]"), registration.get("countries"));
+        assertEquals(json("[\"cert\",\"signatory\",\"auth\"]"), registration.get("documents"));
+        JsonNode amendment = json(MockTransport.body(mock.requests.get(3)));
+        assertFalse(amendment.has("quote_id"));
+        assertEquals(registration.get("countries"), amendment.get("countries"));
+        assertEquals(registration.get("documents"), amendment.get("documents"));
+    }
+
+
+    @Test
     void lookupQuotePreservesNullableEvidenceAndFreshness() {
         String to = "+254700000001";
         MockTransport mt = new MockTransport()
