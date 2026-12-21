@@ -9,7 +9,7 @@ name: release
 #   git tag java-v0.1.0   && git push origin java-v0.1.0   -> io.opensms:opensms-java to Maven Central
 #   git tag php-v0.1.0 / swift-v0.1.0 / go-v0.1.0 -> tests only; these clients are
 #   consumed from their own mirror repos (see RELEASING.md)
-# Nothing publishes until the registry accounts and secrets in RELEASING.md exist.
+# Configure the registry credentials or trusted publishers in RELEASING.md before tagging.
 on:
   push:
     tags:
@@ -24,7 +24,7 @@ on:
       - 'go-v*'
 
 jobs:
-  # ---- TypeScript -> npm with provenance (needs NPM_TOKEN) ----
+  # ---- TypeScript -> npm via Trusted Publishing (OIDC, no token) ----
   npm:
     if: startsWith(github.ref, 'refs/tags/ts-v')
     runs-on: ubuntu-latest
@@ -36,16 +36,15 @@ jobs:
         working-directory: packages/typescript
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
-          node-version: '20'
+          node-version: '24'
           registry-url: 'https://registry.npmjs.org'
       - run: npm ci
       - run: npm test
       - run: npm run build
-      - run: npm publish --access public --provenance
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+      # npm's trusted publisher uses the runner's OIDC identity and generates provenance.
+      - run: npm publish --access public
 
   # ---- Python -> PyPI via Trusted Publishing (OIDC, no token) ----
   pypi:

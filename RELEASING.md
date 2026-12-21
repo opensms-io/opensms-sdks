@@ -6,7 +6,7 @@ publishes when they pass.
 
 | Client | Tag | Where it goes | Needs before the first release |
 |---|---|---|---|
-| TypeScript | `ts-vX.Y.Z` | npm `@opensms/sdk` | npm org `opensms`, repository secret `NPM_TOKEN` |
+| TypeScript | `ts-vX.Y.Z` | npm `@opensms/sdk` | npm trusted publisher for this repo and `release.yml` |
 | Python | `py-vX.Y.Z` | PyPI `opensms` | PyPI trusted publisher for this repo, environment `pypi` |
 | .NET | `dotnet-vX.Y.Z` | NuGet `Opensms` | NuGet account, repository secret `NUGET_API_KEY` |
 | Rust | `rust-vX.Y.Z` | crates.io `opensms` | repository secret `CARGO_REGISTRY_TOKEN` |
@@ -25,6 +25,26 @@ publishes when they pass.
 3. Commit to `main`, then tag and push only that tag, for example
    `git tag py-v0.1.1 && git push origin py-v0.1.1`.
 4. Watch the release workflow run in the Actions tab.
+
+## TypeScript: configure npm Trusted Publishing before tagging
+
+An npm maintainer should open the [`@opensms/sdk` package settings](https://www.npmjs.com/package/@opensms/sdk/access)
+and configure [npm Trusted Publishing](https://docs.npmjs.com/trusted-publishers/) for GitHub Actions:
+
+- Organization: `opensms-io`
+- Repository: `opensms-sdks`
+- Workflow filename: `release.yml`
+- Environment: leave blank; the TypeScript release job does not declare an environment.
+- Allowed actions: enable `npm publish` explicitly. A publisher that only permits staging cannot run this workflow.
+
+The GitHub-hosted release job uses Node 24 and OIDC (`id-token: write`).
+There is no npm publishing token in this workflow, and npm generates provenance for this public package from this public repository.
+The SDK itself still supports Node 18 and newer.
+
+Review the workflow and package contents before tagging. A local `npm pack --dry-run`
+does not verify registry-side trust. The first authorized TypeScript release verifies
+the trust configuration and public package provenance. After a successful publish,
+remove the unused `NPM_TOKEN` repository secret and revoke its old npm token if no other workflow or repository uses it.
 
 ## Why Go, PHP and Swift have mirror repos
 
